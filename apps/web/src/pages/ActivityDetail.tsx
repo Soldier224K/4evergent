@@ -6,6 +6,19 @@ import { describeApiError } from '../apiErrors';
 import type { ActivityRecord, ExecutionRecord } from '../types';
 import { AgentName, Skeleton, EmptyState, IntentAmount, DetailCard, Section, StatusBadge, Address, LifecycleTrail, getLifecycleState } from '../components';
 
+const STROOPS_PER_XLM = 10_000_000n;
+
+function formatStroopsAsXlm(fee: string): string {
+  const trimmed = fee.trim();
+  if (!/^\d+$/.test(trimmed)) return trimmed;
+  const stroops = BigInt(trimmed);
+  const whole = stroops / STROOPS_PER_XLM;
+  const frac = stroops % STROOPS_PER_XLM;
+  if (frac === 0n) return whole.toString();
+  const fracStr = frac.toString().padStart(7, '0').replace(/0+$/, '');
+  return `${whole}.${fracStr}`;
+}
+
 export default function ActivityDetail() {
   const { agentId, activityId } = useParams<{ agentId: string; activityId: string }>();
   const navigate = useNavigate();
@@ -108,7 +121,9 @@ export default function ActivityDetail() {
         <Section title="Simulation">
           <DetailCard title="Success">{activity.simulationResult.success ? 'Yes' : 'No'}</DetailCard>
           {activity.simulationResult.fee && (
-            <DetailCard title="Fee">{activity.simulationResult.fee} stroops</DetailCard>
+            <DetailCard title="Fee">
+              {formatStroopsAsXlm(activity.simulationResult.fee)} XLM ({activity.simulationResult.fee} stroops)
+            </DetailCard>
           )}
           {activity.simulationResult.operations && (
             <DetailCard title="Operations">{activity.simulationResult.operations}</DetailCard>
