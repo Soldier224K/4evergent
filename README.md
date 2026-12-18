@@ -133,16 +133,19 @@ pnpm verify
 
 ### Run the API server (Testnet)
 
+`STELLAR_TESTNET_SECRET_KEY` is **only required for execution** (signing and submitting transactions). You can start the server, browse the dashboard, create agents, configure policies, and inspect activity without it; `/health` reports `signerAvailable: false` until a key is configured.
+
 ```bash
+# Build and start (works without STELLAR_TESTNET_SECRET_KEY for non-signing operations)
+pnpm build
+pnpm --filter @4evergent/api start
+
+# When ready to sign/submit transactions:
 # Option A: put STELLAR_TESTNET_SECRET_KEY in .env (loaded automatically)
 cp .env.example .env   # then edit .env
 
 # Option B: export it in your shell
 export STELLAR_TESTNET_SECRET_KEY=S...  # your testnet secret key
-
-# Build and start
-pnpm build
-pnpm --filter @4evergent/api start
 
 # Or run directly
 node apps/api/dist/server.js

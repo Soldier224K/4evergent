@@ -1161,9 +1161,16 @@ export async function createApiServer(options: ServerOptions) {
         const schemaVersion = options.dbPath
           ? getSchemaVersion(getSharedConnection(options.dbPath))
           : null;
+        let signerAccountId: string | null = null;
+        try {
+          signerAccountId = options.signer.getAccountId();
+        } catch {
+          // Signer unavailable (e.g. STELLAR_TESTNET_SECRET_KEY not set)
+        }
         return json(res, {
           status: "ok",
-          signerAccountId: options.signer.getAccountId(),
+          signerAvailable: signerAccountId !== null,
+          signerAccountId,
           version: API_VERSION,
           schemaVersion,
         });
@@ -1210,7 +1217,13 @@ export async function createApiServer(options: ServerOptions) {
       return isApprove ? handleApprove(requestScopedCtx, req, res) : handleReject(requestScopedCtx, req, res);
     }
     if (method === "GET" && url === "/health") {
-      return json(res, { status: "ok", signerAccountId: options.signer.getAccountId() });
+      let signerAccountId: string | null = null;
+      try {
+        signerAccountId = options.signer.getAccountId();
+      } catch {
+        // Signer unavailable
+      }
+      return json(res, { status: "ok", signerAvailable: signerAccountId !== null, signerAccountId });
     }
     if (method === "GET" && /^\/agents\/[^/]+\/policy$/.test(url)) {
       return handleGetPolicy(requestScopedCtx, req, res);

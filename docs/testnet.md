@@ -23,7 +23,7 @@ pnpm install --frozen-lockfile
 
 ```bash
 cp .env.example .env
-# Edit .env with your testnet credentials
+# Optional at first start: STELLAR_TESTNET_SECRET_KEY is only required when signing/executing transactions.
 ```
 
 The API server loads `.env` from the repository root automatically
