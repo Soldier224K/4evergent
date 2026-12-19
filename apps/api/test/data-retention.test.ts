@@ -2,20 +2,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sweepRetainedData } from "../src/data-retention.js";
 
-test("Data retention: a zero-day window keeps both tables forever", async () => {
+test("Data retention: a zero-day window keeps all retained tables forever", async () => {
   let sessionsSwept = 0;
   let spendingSwept = 0;
+  let executionSwept = 0;
+  let activitySwept = 0;
   const result = await sweepRetainedData({
-    store: { sweepDailySpending: async () => { spendingSwept++; return 0; } },
+    store: { sweepDailySpending: async () => { spendingSwept++; return 0; }, sweepActivity: async () => { activitySwept++; return 0; } },
+    executionStore: { sweepExecutions: async () => { executionSwept++; return 0; } },
     authModule: { sweepExpiredSessions: () => { sessionsSwept++; return 0; } },
     now: Date.parse("2026-01-15T12:00:00.000Z"),
     authSessionDays: 0,
     dailySpendingDays: 0,
+    executionDays: 0,
+    activityDays: 0,
   });
 
-  assert.deepEqual(result, { authSessionsRemoved: 0, dailySpendingRemoved: 0, expiredApprovalsSwept: 0, idempotencyKeysReleased: 0 });
+  assert.deepEqual(result, { authSessionsRemoved: 0, dailySpendingRemoved: 0, expiredApprovalsSwept: 0, idempotencyKeysReleased: 0, executionsRemoved: 0, activitiesRemoved: 0 });
   assert.equal(sessionsSwept, 0);
   assert.equal(spendingSwept, 0);
+  assert.equal(executionSwept, 0);
+  assert.equal(activitySwept, 0);
 });
 
 test("Data retention: sweeps use the configured age cutoffs", async () => {
@@ -30,7 +37,7 @@ test("Data retention: sweeps use the configured age cutoffs", async () => {
     dailySpendingDays: 90,
   });
 
-  assert.deepEqual(result, { authSessionsRemoved: 1, dailySpendingRemoved: 2, expiredApprovalsSwept: 0, idempotencyKeysReleased: 0 });
+  assert.deepEqual(result, { authSessionsRemoved: 1, dailySpendingRemoved: 2, expiredApprovalsSwept: 0, idempotencyKeysReleased: 0, executionsRemoved: 0, activitiesRemoved: 0 });
   assert.equal(sessionCutoff, now - 30 * 24 * 60 * 60_000);
   assert.equal(spendingCutoff, "2025-10-17");
 });
@@ -62,7 +69,7 @@ test("Data retention: sweeps expired approvals and calls onApprovalExpired", asy
     },
   });
 
-  assert.deepEqual(result, { authSessionsRemoved: 0, dailySpendingRemoved: 0, expiredApprovalsSwept: 1, idempotencyKeysReleased: 0 });
+  assert.deepEqual(result, { authSessionsRemoved: 0, dailySpendingRemoved: 0, expiredApprovalsSwept: 1, idempotencyKeysReleased: 0, executionsRemoved: 0, activitiesRemoved: 0 });
   assert.equal(approvalCutoff, "2026-01-15T12:00:00.000Z");
   assert.equal(approvalLimit, 100);
   assert.deepEqual(expiredCalls, ["app-1"]);
@@ -98,4 +105,18 @@ test("Data retention: no window, no key release (#109)", async () => {
   });
   assert.equal(result.idempotencyKeysReleased, 0);
   assert.equal(called, false);
+});
+
+
+test("Data retention: uses independent execution, activity, and dead-letter cutoffs", async () => {
+  const now = Date.parse("2026-01-15T12:00:00.000Z");
+  let executionArgs: unknown[] = []; let activityCutoff = "";
+  const result = await sweepRetainedData({
+    store: { sweepDailySpending: async () => 0, sweepActivity: async (cutoff) => { activityCutoff = cutoff; return 3; } },
+    executionStore: { sweepExecutions: async (...args) => { executionArgs = args; return 2; } },
+    now, authSessionDays: 0, dailySpendingDays: 0, executionDays: 30, activityDays: 60, deadLetterDays: 365, batchSize: 50,
+  });
+  assert.equal(result.executionsRemoved, 2); assert.equal(result.activitiesRemoved, 3);
+  assert.deepEqual(executionArgs, [new Date(now - 30 * 86_400_000).toISOString(), new Date(now - 365 * 86_400_000).toISOString(), 50]);
+  assert.equal(activityCutoff, new Date(now - 60 * 86_400_000).toISOString());
 });

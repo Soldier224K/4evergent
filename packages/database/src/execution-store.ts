@@ -153,6 +153,23 @@ export class InMemoryExecutionStore implements ExecutionStore {
     return updated;
   }
 
+  async sweepExecutions(cutoff: string | null, deadLetterCutoff: string | null, limit = 500): Promise<number> {
+    if (!Number.isInteger(limit) || limit <= 0) return 0;
+    const valid = (value: string | null) => value === null || Number.isFinite(Date.parse(value));
+    if (!valid(cutoff) || !valid(deadLetterCutoff)) return 0;
+    let removed = 0;
+    const terminal = new Set(["submitted", "confirmed", "failed", "cancelled"]);
+    for (const [id, record] of this.records) {
+      const terminalAt = record.completedAt ?? record.updatedAt;
+      const expired = (cutoff !== null && terminal.has(record.status) && terminalAt < cutoff) ||
+        (deadLetterCutoff !== null && record.status === "dead_letter" && terminalAt < deadLetterCutoff);
+      if (!expired) continue;
+      this.records.delete(id); removed++;
+      if (removed >= limit) break;
+    }
+    return removed;
+  }
+
   async delete(id: string): Promise<boolean> {
     return this.records.delete(id);
   }
@@ -328,6 +345,7 @@ export class SQLiteExecutionStore implements ExecutionStore {
       CREATE INDEX IF NOT EXISTS idx_executions_status ON executions(status);
       CREATE INDEX IF NOT EXISTS idx_executions_next_retry ON executions(next_retry_at);
       CREATE INDEX IF NOT EXISTS idx_executions_approval ON executions(approval_id);
+      CREATE INDEX IF NOT EXISTS idx_executions_retention ON executions(status, completed_at, updated_at);
     `);
     } catch (err) {
       throw new MigrationError("executions", null, err);
@@ -519,6 +537,17 @@ export class SQLiteExecutionStore implements ExecutionStore {
     if (Number(result.changes) === 0) return null;
 
     return this.get(id);
+  }
+
+  async sweepExecutions(cutoff: string | null, deadLetterCutoff: string | null, limit = 500): Promise<number> {
+    if (!Number.isInteger(limit) || limit <= 0) return 0;
+    const valid = (value: string | null) => value === null || Number.isFinite(Date.parse(value));
+    if (!valid(cutoff) || !valid(deadLetterCutoff) || (cutoff === null && deadLetterCutoff === null)) return 0;
+    const clauses: string[] = []; const params: unknown[] = [];
+    if (cutoff !== null) { clauses.push("status IN ('submitted', 'confirmed', 'failed', 'cancelled') AND COALESCE(completed_at, updated_at) < ?"); params.push(cutoff); }
+    if (deadLetterCutoff !== null) { clauses.push("status = 'dead_letter' AND COALESCE(completed_at, updated_at) < ?"); params.push(deadLetterCutoff); }
+    const result = this.db.prepare("DELETE FROM executions WHERE rowid IN (SELECT rowid FROM executions WHERE (" + clauses.join(") OR (") + ") ORDER BY COALESCE(completed_at, updated_at) ASC LIMIT ?)").run(...params, limit);
+    return Number(result.changes);
   }
 
   async delete(id: string): Promise<boolean> {

@@ -73,6 +73,7 @@ export class SQLiteActivityStore implements ActivityStore {
 
       CREATE INDEX IF NOT EXISTS idx_activities_agent ON activities(agent_id);
       CREATE INDEX IF NOT EXISTS idx_activities_status ON activities(status);
+      CREATE INDEX IF NOT EXISTS idx_activities_retention ON activities(status, updated_at);
       CREATE INDEX IF NOT EXISTS idx_activities_owner ON activities(owner_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_activities_idempotency
         ON activities(owner_id, agent_id, idempotency_key)
@@ -469,6 +470,12 @@ export class SQLiteActivityStore implements ActivityStore {
         SELECT rowid FROM daily_spending WHERE day < ? ORDER BY day ASC LIMIT ?
       )
     `).run(cutoffDay, limit);
+    return Number(result.changes);
+  }
+
+  async sweepActivity(cutoff: string, limit = 500): Promise<number> {
+    if (!Number.isFinite(Date.parse(cutoff)) || !Number.isInteger(limit) || limit <= 0) return 0;
+    const result = this.db.prepare("DELETE FROM activities WHERE rowid IN (SELECT rowid FROM activities WHERE status IN ('rejected', 'submitted', 'failed') AND updated_at < ? ORDER BY updated_at ASC LIMIT ?)").run(cutoff, limit);
     return Number(result.changes);
   }
 

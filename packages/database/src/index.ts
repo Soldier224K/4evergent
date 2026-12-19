@@ -65,6 +65,8 @@ export interface ActivityStore {
   getDailySpending(agentId: string, asset: string, now?: Date): Promise<number | null>;
   /** Remove at most `limit` rows with a UTC day earlier than cutoffDay. */
   sweepDailySpending(cutoffDay: string, limit?: number): Promise<number>;
+  /** Delete at most limit terminal activities last updated before cutoff. */
+  sweepActivity?(cutoff: string, limit?: number): Promise<number>;
   close?(): void;
 }
 
@@ -342,6 +344,18 @@ export class InMemoryActivityStore implements ActivityStore {
       if (day < cutoffDay) {
         this.dailySpending.delete(key);
         removed++;
+        if (removed >= limit) break;
+      }
+    }
+    return removed;
+  }
+
+  async sweepActivity(cutoff: string, limit = 500): Promise<number> {
+    if (!Number.isFinite(Date.parse(cutoff)) || !Number.isInteger(limit) || limit <= 0) return 0;
+    let removed = 0;
+    for (const [id, record] of this.records) {
+      if (["rejected", "submitted", "failed"].includes(record.status) && record.updatedAt < cutoff) {
+        this.records.delete(id); removed++;
         if (removed >= limit) break;
       }
     }

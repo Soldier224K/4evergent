@@ -247,12 +247,15 @@ export interface ServerOptions {
    * keeps its own window. Also bounds the retention sweep's key release.
    */
   idempotencyKeyWindowMs?: number;
-  /** Periodic cleanup of expired browser sessions and old daily-spending reservations. */
+  /** Periodic cleanup of expired sessions, spending reservations, and terminal records. */
   retention?: {
     enabled?: boolean;
     intervalMs?: number;
     authSessionDays?: number;
     dailySpendingDays?: number;
+    executionDays?: number;
+    activityDays?: number;
+    deadLetterDays?: number;
   };
   /** Enable on-chain transaction status reconciliation (opt-in). */
   reconciliation?: {
@@ -1016,17 +1019,24 @@ export async function createApiServer(options: ServerOptions) {
     const spendingDays = Number.isFinite(options.retention?.dailySpendingDays) && options.retention!.dailySpendingDays! >= 0
       ? options.retention!.dailySpendingDays!
       : 90;
+    const executionDays = Number.isFinite(options.retention?.executionDays) && options.retention!.executionDays! >= 0 ? options.retention!.executionDays! : 90;
+    const activityDays = Number.isFinite(options.retention?.activityDays) && options.retention!.activityDays! >= 0 ? options.retention!.activityDays! : 90;
+    const deadLetterDays = Number.isFinite(options.retention?.deadLetterDays) && options.retention!.deadLetterDays! >= 0 ? options.retention!.deadLetterDays! : 365;
     const sweepRetention = async () => {
       if (retentionRunning) return;
       retentionRunning = true;
       try {
         const result = await sweepRetainedData({
           store,
+          executionStore,
           approvalStore: approvals,
           authModule,
           now: Date.now(),
           authSessionDays: sessionDays,
           dailySpendingDays: spendingDays,
+          executionDays,
+          activityDays,
+          deadLetterDays,
           idempotencyWindowMs: (store as { idempotencyWindowMs?: number }).idempotencyWindowMs
             ?? resolveIdempotencyWindowMs(options.idempotencyKeyWindowMs),
           batchSize: 500,
@@ -1043,7 +1053,7 @@ export async function createApiServer(options: ServerOptions) {
             }
           },
         });
-        console.log(`[retention] sweep complete: auth_sessions=${result.authSessionsRemoved}, daily_spending=${result.dailySpendingRemoved}, expired_approvals=${result.expiredApprovalsSwept}, idempotency_keys_released=${result.idempotencyKeysReleased}`);
+        console.log(`[retention] sweep complete: auth_sessions=${result.authSessionsRemoved}, daily_spending=${result.dailySpendingRemoved}, expired_approvals=${result.expiredApprovalsSwept}, idempotency_keys_released=${result.idempotencyKeysReleased}, executions=${result.executionsRemoved}, activities=${result.activitiesRemoved}`);
       } catch (err) {
         console.error("[retention] sweep failed:", err);
       } finally {
