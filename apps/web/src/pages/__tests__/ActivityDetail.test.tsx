@@ -150,4 +150,24 @@ describe('ActivityDetail', () => {
     expect(mockApi.listAgentExecutions).toHaveBeenCalledTimes(2);
     expect(mockApi.activityDetail).toHaveBeenCalledTimes(1);
   });
+
+  it('renders simulation fee in XLM alongside stroops', async () => {
+    const activity = makeActivity();
+    activity.simulationResult.fee = '100';
+    mockApi.activityDetail.mockResolvedValue({ activity });
+    renderDetail();
+    await waitFor(() => {
+      expect(screen.getByText('0.00001 XLM (100 stroops)')).toBeInTheDocument();
+    });
+  });
+
+  it('renders 10000000 stroops simulation fee as 1 XLM', async () => {
+    const activity = makeActivity();
+    activity.simulationResult.fee = '10000000';
+    mockApi.activityDetail.mockResolvedValue({ activity });
+    renderDetail();
+    await waitFor(() => {
+      expect(screen.getByText('1 XLM (10000000 stroops)')).toBeInTheDocument();
+    });
+  });
 });

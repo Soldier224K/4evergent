@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryActivityStore, closeSharedConnection, getSchemaVersion, getSharedConnection } from "@4evergent/database";
+import { InMemoryActivityStore, InMemoryScheduleStore, closeSharedConnection, getSchemaVersion, getSharedConnection } from "@4evergent/database";
 import type { Signer } from "@4evergent/stellar";
 import { createApiServer, type ServerOptions } from "../src/index.js";
 
@@ -217,4 +217,21 @@ test("health: file-backed SQLite server reports package version and live _meta.s
     closeSharedConnection(dbPath);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test("readiness: disabled scheduler with active schedules is degraded, but no schedules remains ok", async () => {
+  const scheduleStore = new InMemoryScheduleStore();
+  const { api, get } = await start({ scheduleStore });
+  try {
+    const empty = await get(); assert.equal(empty.status, 200); assert.equal((await empty.json() as any).status, "ok");
+    await scheduleStore.create({
+      id: "active-schedule", agentId: "agent-1", ownerId: "owner-1", status: "active",
+      intent: { type: "payment", asset: "XLM", destination: "GDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", amount: "1", reason: "test" },
+      scheduleExpression: "0 0 * * *", timezone: "UTC", nextRunAt: "2027-01-01T00:00:00.000Z",
+      lastRunAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const ready = await get(); assert.equal(ready.status, 503);
+    const body = await ready.json() as any; assert.equal(body.status, "degraded"); assert.equal(body.checks.scheduler, "disabled");
+  } finally { await api.close(); }
 });

@@ -35,12 +35,16 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApiServer, API_VERSION } from "./index.js";
-import { TestnetLocalSigner, TESTNET_HORIZON_URL, TESTNET_SOROBAN_RPC_URL } from "@4evergent/stellar";
+import { TestnetLocalSigner, TESTNET_HORIZON_URL, TESTNET_SOROBAN_RPC_URL, type Signer } from "@4evergent/stellar";
 import { DevAuthProvider, ProductionApiKeyAuthProvider } from "@4evergent/shared";
 import { getSharedConnection, getSchemaVersion } from "@4evergent/database";
 import { createAuthModule } from "./auth.js";
 
 const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
+
+export function schedulerStartupMessage(enabled: boolean): string {
+  return enabled ? "scheduler: enabled" : 'scheduler: disabled (SCHEDULER_ENABLED is not "1" — schedules will not run)';
+}
 
 /**
  * Stable anchor directory for relative DATABASE_PATH values: the repository root.
@@ -360,14 +364,22 @@ async function main() {
     process.exit(1);
   }
 
-  let signer;
-  try {
-    signer = new TestnetLocalSigner(TESTNET_PASSPHRASE);
-  } catch (err: any) {
-    console.error(`FATAL: ${err.message}`);
-    // Fatal signer initialization error during startup before server or workers are initialized; no worker shutdown required.
-    process.exit(1);
-  }
+function createLazyTestnetSigner(passphrase: string): Signer {
+  let inner: TestnetLocalSigner | null = null;
+  const getInner = (): TestnetLocalSigner => {
+    if (!inner) {
+      inner = new TestnetLocalSigner(passphrase);
+    }
+    return inner;
+  };
+  return {
+    getAccountId: () => getInner().getAccountId(),
+    getNetworkPassphrase: () => passphrase,
+    sign: (transaction) => getInner().sign(transaction),
+  };
+}
+
+  const signer = createLazyTestnetSigner(TESTNET_PASSPHRASE);
 
   // Phase 28T + production safety: auth provider selection fails closed when a
   // public bind would otherwise fall through to DevAuthProvider.
@@ -438,9 +450,16 @@ async function main() {
   console.log(`[4evergent] Starting API server on ${host}:${port}`);
   console.log(`[4evergent] Version: ${API_VERSION}`);
   console.log(`[4evergent] Horizon: ${horizonUrl}`);
+  console.log(`[4evergent] ${schedulerStartupMessage(process.env.SCHEDULER_ENABLED === "1")}`);
   console.log(`[4evergent] Soroban RPC: ${sorobanRpcUrl}`);
   console.log(`[4evergent] Network: Testnet`);
-  console.log(`[4evergent] Signer: ${signer.getAccountId().slice(0, 12)}...`);
+  let signerLabel = "unavailable (STELLAR_TESTNET_SECRET_KEY not set)";
+  try {
+    signerLabel = `${signer.getAccountId().slice(0, 12)}...`;
+  } catch {
+    // Key not configured; server still starts for non-signing operations
+  }
+  console.log(`[4evergent] Signer: ${signerLabel}`);
   console.log(`[4evergent] Database: ${dbPath ?? "in-memory"}`);
   console.log(`[4evergent] Schema version: ${schemaVersion ?? "none (in-memory)"}`);
   console.log(`[4evergent] Live submission: ${process.env.LIVE_SUBMIT === "1" ? "ENABLED" : "disabled"}`);
@@ -467,6 +486,9 @@ async function main() {
         intervalMs: parseRetentionInterval(process.env.DATA_RETENTION_INTERVAL_MS, 24 * 60 * 60_000),
         authSessionDays: parseRetentionDays(process.env.AUTH_SESSION_RETENTION_DAYS, 30),
         dailySpendingDays: parseRetentionDays(process.env.DAILY_SPENDING_RETENTION_DAYS, 90),
+        executionDays: parseRetentionDays(process.env.EXECUTION_RETENTION_DAYS, 90),
+        activityDays: parseRetentionDays(process.env.ACTIVITY_RETENTION_DAYS, 90),
+        deadLetterDays: parseRetentionDays(process.env.DEAD_LETTER_RETENTION_DAYS, 365),
       },
       executionQueue: { enabled: true, intervalMs: workerIntervals.executionQueueIntervalMs },
       reconciliation: { enabled: true, intervalMs: workerIntervals.reconciliationIntervalMs, maxAgeMs: workerIntervals.reconciliationMaxAgeMs },

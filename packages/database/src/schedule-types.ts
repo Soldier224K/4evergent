@@ -23,6 +23,8 @@ export interface ScheduleStore {
   listByAgent(agentId: string, limit?: number, offset?: number, status?: string): Promise<ScheduleRecord[]>;
   listByOwner(ownerId: string, limit?: number, offset?: number): Promise<ScheduleRecord[]>;
   listDue(before: string, limit?: number): Promise<ScheduleRecord[]>;
+  /** Count active schedules across all owners. */
+  countActive?(): Promise<number>;
   listInterrupted(limit?: number, offset?: number): Promise<ScheduleRecord[]>;
   update(id: string, patch: Partial<ScheduleRecord>): Promise<ScheduleRecord | null>;
   updateIfLastStartedAt(

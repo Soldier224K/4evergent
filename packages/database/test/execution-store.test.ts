@@ -622,3 +622,21 @@ test("SQLite: duplicate ids are rejected instead of silently overwriting in-flig
 });
 
 test.after(() => cleanup());
+
+
+test("retention sweep removes only terminal executions and retains dead letters longer", async () => {
+  const memory = new InMemoryExecutionStore();
+  const sqlite = new SQLiteExecutionStore(join(makeTmpDir(), "retention.db"));
+  const old = "2025-01-01T00:00:00.000Z";
+  for (const store of [memory, sqlite]) {
+    for (const status of ["submitted", "confirmed", "failed", "cancelled", "dead_letter", "queued", "executing", "requires_approval"] as ExecutionStatus[]) {
+      await store.record(makeRecord({ id: status, status, createdAt: old, updatedAt: old, completedAt: old }));
+    }
+    assert.equal(await store.sweepExecutions!("2025-06-01T00:00:00.000Z", "2024-06-01T00:00:00.000Z", 500), 4);
+    for (const status of ["submitted", "confirmed", "failed", "cancelled"]) assert.equal(await store.get(status), null);
+    for (const status of ["dead_letter", "queued", "executing", "requires_approval"]) assert.ok(await store.get(status));
+    assert.equal(await store.sweepExecutions!(null, "2025-06-01T00:00:00.000Z", 500), 1);
+    assert.equal(await store.get("dead_letter"), null);
+  }
+  memory.close?.(); sqlite.close?.();
+});

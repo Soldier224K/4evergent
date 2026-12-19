@@ -615,3 +615,25 @@ test("state machine: full 8×8 matrix coverage — exactly 12 legal and 52 illeg
   assert.equal(legalCount, 12, `Expected exactly 12 legal transitions, got ${legalCount}`);
   assert.equal(illegalCount, 52, `Expected exactly 52 illegal transitions, got ${illegalCount}`);
 });
+
+
+test("activity retention: bounded sweep removes only old terminal records in both backends", async () => {
+  const memory = new InMemoryActivityStore();
+  const dir = mkdtempSync(join(tmpdir(), "activity-retention-"));
+  const sqlite = new SQLiteActivityStore(join(dir, "activity.db"));
+  for (const store of [memory, sqlite]) {
+    const oldFailed = createActivity("agent-a", "owner-a", makeIntent("1"), makeDecision());
+    oldFailed.status = "failed"; oldFailed.updatedAt = "2025-01-01T00:00:00.000Z";
+    const recent = createActivity("agent-a", "owner-a", makeIntent("1"), makeDecision());
+    recent.status = "submitted"; recent.updatedAt = "2026-01-01T00:00:00.000Z";
+    const pending = createActivity("agent-a", "owner-a", makeIntent("1"), makeDecision());
+    pending.status = "pending"; pending.updatedAt = "2025-01-01T00:00:00.000Z";
+    const approval = createActivity("agent-a", "owner-a", makeIntent("1"), makeDecision());
+    approval.status = "requires_approval"; approval.updatedAt = "2025-01-01T00:00:00.000Z";
+    for (const row of [oldFailed, recent, pending, approval]) await store.record(row);
+    assert.equal(await store.sweepActivity("2025-06-01T00:00:00.000Z", 1), 1);
+    assert.equal(await store.get(oldFailed.id), null);
+    assert.ok(await store.get(recent.id)); assert.ok(await store.get(pending.id)); assert.ok(await store.get(approval.id));
+  }
+  memory.close?.(); sqlite.close?.(); rmSync(dir, { recursive: true, force: true });
+});

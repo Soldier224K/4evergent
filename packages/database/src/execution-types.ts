@@ -110,6 +110,8 @@ export interface ExecutionStore {
   ): Promise<ExecutionAttentionCounts>;
   update(id: string, patch: Partial<ExecutionRecord>): Promise<ExecutionRecord | null>;
   updateIfStatus(id: string, expectedStatus: ExecutionStatus, patch: Partial<ExecutionRecord>): Promise<ExecutionRecord | null>;
+  /** Remove old terminal records; null disables that status group. */
+  sweepExecutions?(cutoff: string | null, deadLetterCutoff: string | null, limit?: number): Promise<number>;
   delete(id: string): Promise<boolean>;
   close?(): void;
 }

@@ -247,12 +247,15 @@ export interface ServerOptions {
    * keeps its own window. Also bounds the retention sweep's key release.
    */
   idempotencyKeyWindowMs?: number;
-  /** Periodic cleanup of expired browser sessions and old daily-spending reservations. */
+  /** Periodic cleanup of expired sessions, spending reservations, and terminal records. */
   retention?: {
     enabled?: boolean;
     intervalMs?: number;
     authSessionDays?: number;
     dailySpendingDays?: number;
+    executionDays?: number;
+    activityDays?: number;
+    deadLetterDays?: number;
   };
   /** Enable on-chain transaction status reconciliation (opt-in). */
   reconciliation?: {
@@ -1016,17 +1019,24 @@ export async function createApiServer(options: ServerOptions) {
     const spendingDays = Number.isFinite(options.retention?.dailySpendingDays) && options.retention!.dailySpendingDays! >= 0
       ? options.retention!.dailySpendingDays!
       : 90;
+    const executionDays = Number.isFinite(options.retention?.executionDays) && options.retention!.executionDays! >= 0 ? options.retention!.executionDays! : 90;
+    const activityDays = Number.isFinite(options.retention?.activityDays) && options.retention!.activityDays! >= 0 ? options.retention!.activityDays! : 90;
+    const deadLetterDays = Number.isFinite(options.retention?.deadLetterDays) && options.retention!.deadLetterDays! >= 0 ? options.retention!.deadLetterDays! : 365;
     const sweepRetention = async () => {
       if (retentionRunning) return;
       retentionRunning = true;
       try {
         const result = await sweepRetainedData({
           store,
+          executionStore,
           approvalStore: approvals,
           authModule,
           now: Date.now(),
           authSessionDays: sessionDays,
           dailySpendingDays: spendingDays,
+          executionDays,
+          activityDays,
+          deadLetterDays,
           idempotencyWindowMs: (store as { idempotencyWindowMs?: number }).idempotencyWindowMs
             ?? resolveIdempotencyWindowMs(options.idempotencyKeyWindowMs),
           batchSize: 500,
@@ -1043,7 +1053,7 @@ export async function createApiServer(options: ServerOptions) {
             }
           },
         });
-        console.log(`[retention] sweep complete: auth_sessions=${result.authSessionsRemoved}, daily_spending=${result.dailySpendingRemoved}, expired_approvals=${result.expiredApprovalsSwept}, idempotency_keys_released=${result.idempotencyKeysReleased}`);
+        console.log(`[retention] sweep complete: auth_sessions=${result.authSessionsRemoved}, daily_spending=${result.dailySpendingRemoved}, expired_approvals=${result.expiredApprovalsSwept}, idempotency_keys_released=${result.idempotencyKeysReleased}, executions=${result.executionsRemoved}, activities=${result.activitiesRemoved}`);
       } catch (err) {
         console.error("[retention] sweep failed:", err);
       } finally {
@@ -1161,9 +1171,16 @@ export async function createApiServer(options: ServerOptions) {
         const schemaVersion = options.dbPath
           ? getSchemaVersion(getSharedConnection(options.dbPath))
           : null;
+        let signerAccountId: string | null = null;
+        try {
+          signerAccountId = options.signer.getAccountId();
+        } catch {
+          // Signer unavailable (e.g. STELLAR_TESTNET_SECRET_KEY not set)
+        }
         return json(res, {
           status: "ok",
-          signerAccountId: options.signer.getAccountId(),
+          signerAvailable: signerAccountId !== null,
+          signerAccountId,
           version: API_VERSION,
           schemaVersion,
         });
@@ -1171,7 +1188,8 @@ export async function createApiServer(options: ServerOptions) {
 
       // Public readiness: bounded/cached dependency reads, fresh worker status.
       if (method === "GET" && url === "/health/ready") {
-        return dependencyReadiness().then(dependencies => {
+        return dependencyReadiness().then(async dependencies => {
+          const activeSchedules = options.scheduler?.enabled ? 0 : (await schedules.countActive?.() ?? 0);
           const checks = {
             ...dependencies,
             executionQueue: options.executionQueue?.enabled
@@ -1179,9 +1197,10 @@ export async function createApiServer(options: ServerOptions) {
             scheduler: options.scheduler?.enabled
               ? (scheduler?.isRunning() ? "ok" : "fail") : "disabled",
           };
+          const schedulerUnavailable = checks.scheduler === "disabled" && activeSchedules > 0;
           const status = dependencies.horizon === "fail" || dependencies.database === "fail"
             ? "unavailable"
-            : checks.executionQueue === "fail" || checks.scheduler === "fail" ? "degraded" : "ok";
+            : checks.executionQueue === "fail" || checks.scheduler === "fail" || schedulerUnavailable ? "degraded" : "ok";
           return json(res, { status, checks }, status === "ok" ? 200 : 503);
         });
       }
@@ -1210,7 +1229,13 @@ export async function createApiServer(options: ServerOptions) {
       return isApprove ? handleApprove(requestScopedCtx, req, res) : handleReject(requestScopedCtx, req, res);
     }
     if (method === "GET" && url === "/health") {
-      return json(res, { status: "ok", signerAccountId: options.signer.getAccountId() });
+      let signerAccountId: string | null = null;
+      try {
+        signerAccountId = options.signer.getAccountId();
+      } catch {
+        // Signer unavailable
+      }
+      return json(res, { status: "ok", signerAvailable: signerAccountId !== null, signerAccountId });
     }
     if (method === "GET" && /^\/agents\/[^/]+\/policy$/.test(url)) {
       return handleGetPolicy(requestScopedCtx, req, res);
@@ -1920,19 +1945,14 @@ export async function createApiServer(options: ServerOptions) {
       updatedAt: now,
     });
 
+    const schedulerWarning = options.scheduler?.enabled
+      ? undefined
+      : "The scheduler is disabled (SCHEDULER_ENABLED is not \"1\"); this schedule is saved but will not run until the scheduler is enabled.";
     if (decision.result === "requires_approval") {
-      return json(
-        res,
-        {
-          schedule,
-          policyDecision: decision,
-          warning: `Each scheduled run will require human approval (${decision.rule}: ${decision.reason})`,
-        },
-        201
-      );
+      const approvalWarning = `Each scheduled run will require human approval (${decision.rule}: ${decision.reason})`;
+      return json(res, { schedule, policyDecision: decision, warning: [approvalWarning, schedulerWarning].filter(Boolean).join(" ") }, 201);
     }
-
-    return json(res, { schedule }, 201);
+    return json(res, schedulerWarning ? { schedule, warning: schedulerWarning } : { schedule }, 201);
   }
 
   async function handleUpdateSchedule(ctx: RequestContext, req: any, res: any) {
@@ -2755,6 +2775,8 @@ export async function createApiServer(options: ServerOptions) {
             completed = true;
             clearInterval(idleInterval);
             drainTimer = null;
+            // Scheduler callbacks bypass the execution queue; report those still running.
+            scheduler?.logInterruptedCallbacks();
             // 3. Force-close remaining connections and terminate outstanding work after timeout expires.
             server.closeAllConnections?.();
             executionQueue?.abortInFlight();
@@ -2770,8 +2792,10 @@ export async function createApiServer(options: ServerOptions) {
           server.close(() => r());
         });
         const queueDrain = executionQueue ? executionQueue.drain(drainTimeout) : Promise.resolve();
+        // Scheduled callbacks run outside the queue; share the same shutdown window.
+        const schedulerDrain = scheduler ? scheduler.drain() : Promise.resolve();
 
-        Promise.all([httpClose, queueDrain])
+        Promise.all([httpClose, queueDrain, schedulerDrain])
           .then(() => {
             closeDatabase();
             finish();
