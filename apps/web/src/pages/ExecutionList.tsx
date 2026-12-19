@@ -1,6 +1,8 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../api';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ExecutionRecord, ExecutionStatus } from '../types';
 import { PaginationFooter, Skeleton } from '../components';
 
@@ -41,46 +43,52 @@ function statusClass(status: ExecutionStatus): string {
 export function ExecutionList({ agentId: propAgentId, onError, onExecutionClick }: ExecutionListProps) {
   const { agentId: routeAgentId } = useParams();
   const agentId = propAgentId ?? routeAgentId;
-  const [executions, setExecutions] = useState<ExecutionRecord[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
-  const loadPage = useCallback(async (offset: number, replace: boolean) => {
-    if (!agentId) return;
-    try {
-      const r = await api.listAgentExecutions(agentId, PAGE_SIZE, offset);
-      setExecutions(replace ? r.executions : (prev) => (prev ?? []).concat(r.executions));
+  const {
+    data: executions,
+    setData: setExecutions,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<ExecutionRecord[]>(
+    async () => {
+      const r = await api.listAgentExecutions(agentId!, PAGE_SIZE, 0);
       setHasMore(r.hasMore);
-      setNextOffset(offset + r.executions.length);
-      if (replace) setError(null);
-      else setLoadMoreError(null);
-    } catch (e: any) {
-      const message = e.message ?? 'Failed to load executions';
-      if (replace) {
-        setError(message);
-        onError?.(message);
-      } else {
-        setLoadMoreError(message);
-      }
-    }
-  }, [agentId, onError]);
+      setNextOffset(r.executions.length);
+      setLoadMoreError(null);
+      return r.executions;
+    },
+    [agentId],
+    {
+      enabled: Boolean(agentId),
+      errorFallback: 'Failed to load executions',
+      onError,
+    },
+  );
 
   const loadMore = useCallback(() => {
     if (!agentId) return;
     setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
-  }, [agentId, loadPage, nextOffset]);
-
-  useEffect(() => {
-    if (agentId) loadPage(0, true).catch(() => {});
-  }, [agentId, loadPage]);
+    api.listAgentExecutions(agentId, PAGE_SIZE, nextOffset)
+      .then((r) => {
+        setExecutions((prev) => (prev ?? []).concat(r.executions));
+        setHasMore(r.hasMore);
+        setNextOffset((prev) => prev + r.executions.length);
+        setLoadMoreError(null);
+      })
+      .catch((e: unknown) => {
+        setLoadMoreError(describeApiError(e, 'Failed to load more executions'));
+      })
+      .finally(() => setLoadingMore(false));
+  }, [agentId, nextOffset, setExecutions]);
 
   if (!agentId) return <div className="empty-state"><p>No agent specified.</p></div>;
-  if (error) return <div className="error" role="alert">{error} <button className="btn btn-secondary btn-sm" onClick={() => { setError(null); loadPage(0, true).catch(() => {}); }}>Retry</button></div>;
-  if (executions === null) return <Skeleton label="Loading executions..." />;
+  if (error) return <div className="error" role="alert">{error} <button className="btn btn-secondary btn-sm" onClick={retry}>Retry</button></div>;
+  if (loading || executions === null) return <Skeleton label="Loading executions..." />;
   if (executions.length === 0) {
     return (
       <div className="empty-state">

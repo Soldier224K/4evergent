@@ -1,57 +1,62 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames } from '../agentNames';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ActivityRecord } from '../types';
 import { AgentName, StatusBadge, Skeleton, EmptyState, IntentAmount, PaginationFooter } from '../components';
 
 const PAGE_SIZE = 50;
 
 export default function Activity() {
-  const [activity, setActivity] = useState<ActivityRecord[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const navigate = useNavigate();
   const agentNames = useAgentNames();
 
-  const loadPage = useCallback(async (offset: number, replace: boolean) => {
-    try {
-      const r = await api.listActivity(PAGE_SIZE, offset);
-      setActivity(replace ? r.activity : (prev) => (prev ?? []).concat(r.activity));
+  const {
+    data: activity,
+    setData: setActivity,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<ActivityRecord[]>(
+    async () => {
+      const r = await api.listActivity(PAGE_SIZE, 0);
       setHasMore(r.hasMore);
-      setNextOffset(offset + r.activity.length);
-      if (!replace) setLoadMoreError(null);
-    } catch (e: any) {
-      if (replace) setError(e.message);
-      else setLoadMoreError(e.message ?? 'Failed to load more activity');
-    }
-  }, []);
-
-  useEffect(() => {
-    loadPage(0, true).catch(() => {});
-  }, [loadPage]);
+      setNextOffset(r.activity.length);
+      setLoadMoreError(null);
+      return r.activity;
+    },
+    [],
+    { errorFallback: 'Failed to load activity' },
+  );
 
   const loadMore = () => {
     setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
+    api.listActivity(PAGE_SIZE, nextOffset)
+      .then((r) => {
+        setActivity((prev) => (prev ?? []).concat(r.activity));
+        setHasMore(r.hasMore);
+        setNextOffset((prev) => prev + r.activity.length);
+        setLoadMoreError(null);
+      })
+      .catch((e: unknown) => {
+        setLoadMoreError(describeApiError(e, 'Failed to load more activity'));
+      })
+      .finally(() => setLoadingMore(false));
   };
 
   const retryLoadMore = () => {
     setLoadMoreError(null);
-    setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
-  };
-
-  const retry = () => {
-    setError(null);
-    loadPage(0, true).catch(() => {});
+    loadMore();
   };
 
   if (error) return <EmptyState title="Failed to load activity" message={error} error={true} actionLabel="Retry" onAction={retry} />;
-  if (activity === null) return <Skeleton label="Loading activity..." />;
+  if (loading || activity === null) return <Skeleton label="Loading activity..." />;
   if (activity.length === 0) {
     return (
       <EmptyState

@@ -124,6 +124,7 @@ export interface ExecutionRecord {
 export interface QueueSummary {
   running: boolean;
   byStatus: Record<string, number>;
+  retrying?: number;
 }
 
 export interface ApiError {

@@ -299,7 +299,9 @@ describe('Submit', () => {
 
     const alertBanner = screen.getByRole('alert');
     expect(alertBanner).toHaveClass('error-banner');
-    expect(alertBanner).toHaveTextContent('Failed to fetch');
+    expect(alertBanner).toHaveTextContent(
+      'Could not reach the API server. Check your network connection and verify the API URL.',
+    );
     expect(screen.queryByText('View activity')).not.toBeInTheDocument();
   });
 
@@ -471,7 +473,9 @@ describe('Submit', () => {
     // 1st attempt fails
     fireEvent.click(screen.getByRole('button', { name: 'Submit Intent' }));
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('Failed to fetch');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Could not reach the API server. Check your network connection and verify the API URL.',
+      );
     });
 
     // Edit amount -> different intent -> must get a fresh key

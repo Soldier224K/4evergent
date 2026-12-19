@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames, resolveAgentName } from '../agentNames';
-import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ActivityRecord, ExecutionRecord } from '../types';
 import { AgentName, Skeleton, EmptyState, IntentAmount, DetailCard, Section, StatusBadge, Address, LifecycleTrail, getLifecycleState } from '../components';
 
@@ -22,38 +22,33 @@ function formatStroopsAsXlm(fee: string): string {
 export default function ActivityDetail() {
   const { agentId, activityId } = useParams<{ agentId: string; activityId: string }>();
   const navigate = useNavigate();
-  const [activity, setActivity] = useState<ActivityRecord | null>(null);
   const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [reloadKey, setReloadKey] = useState(0);
   const agentNames = useAgentNames();
 
+  const { data: activity, loading, error, reload: retry } = useApiResource<ActivityRecord | null>(
+    async () => {
+      const r = await api.activityDetail(agentId!, activityId!);
+      return r.activity;
+    },
+    [agentId, activityId],
+    {
+      enabled: Boolean(agentId && activityId),
+      errorFallback: 'Failed to load activity',
+    },
+  );
+
   useEffect(() => {
-    if (!agentId || !activityId) return;
+    if (!agentId || !activityId || !activity) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    api.activityDetail(agentId, activityId)
-      .then((r) => {
-        if (cancelled) return;
-        setActivity(r.activity);
-        if (r.activity) {
-          api.listAgentExecutions(agentId)
-            .then((r2) => setExecutions(r2.executions.filter((e: ExecutionRecord) => e.activityId === activityId)))
-            .catch(() => {});
+    api.listAgentExecutions(agentId)
+      .then((r2) => {
+        if (!cancelled) {
+          setExecutions(r2.executions.filter((e: ExecutionRecord) => e.activityId === activityId));
         }
       })
-      .catch((e: any) => {
-        if (!cancelled) setError(describeApiError(e, 'Failed to load activity'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => {});
     return () => { cancelled = true; };
-  }, [agentId, activityId, reloadKey]);
-
-  const retry = () => setReloadKey((k) => k + 1);
+  }, [agentId, activityId, activity]);
 
   if (loading) return <Skeleton label="Loading activity..." />;
   if (error) return <EmptyState title="Failed to load activity" message={error} error={true} actionLabel="Retry" onAction={retry} />;

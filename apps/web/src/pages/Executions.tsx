@@ -1,7 +1,9 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames } from '../agentNames';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ExecutionRecord, QueueSummary, ExecutionStatus } from '../types';
 import { AgentName, EmptyState, PaginationFooter, Skeleton } from '../components';
 
@@ -51,67 +53,55 @@ function inferRetrying(e: ExecutionRecord): boolean {
 }
 
 export default function Executions({ onExecutionClick }: { onExecutionClick?: (id: string) => void }) {
-  const [executions, setExecutions] = useState<ExecutionRecord[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [filter, setFilter] = useState<StatusFilter>('all');
-  const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const agentNames = useAgentNames();
 
-  const loadPage = useCallback(async (offset: number, replace: boolean) => {
-    try {
-      const r = await api.listAllExecutions(PAGE_SIZE, offset);
-      setExecutions(replace ? r.executions : (prev) => (prev ?? []).concat(r.executions));
-      setHasMore(r.hasMore);
-      setNextOffset(offset + r.executions.length);
-      if (!replace) setLoadMoreError(null);
-    } catch (e: any) {
-      if (replace) setError(e.message ?? 'Failed to load executions');
-      else setLoadMoreError(e.message ?? 'Failed to load more executions');
-    }
-  }, []);
-
-  const loadInitial = useCallback(async () => {
-    setLoading(true);
-    try {
+  const {
+    data: executions,
+    setData: setExecutions,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<ExecutionRecord[]>(
+    async () => {
       const [r, q] = await Promise.all([
         api.listAllExecutions(PAGE_SIZE, 0),
         api.getQueueStatus(),
       ]);
-      setExecutions(r.executions);
       setHasMore(r.hasMore);
       setNextOffset(r.executions.length);
       setQueue(q);
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to load executions');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setLoadMoreError(null);
+      return r.executions;
+    },
+    [],
+    { errorFallback: 'Failed to load executions' },
+  );
 
   const loadMore = () => {
     setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
+    api.listAllExecutions(PAGE_SIZE, nextOffset)
+      .then((r) => {
+        setExecutions((prev) => (prev ?? []).concat(r.executions));
+        setHasMore(r.hasMore);
+        setNextOffset((prev) => prev + r.executions.length);
+        setLoadMoreError(null);
+      })
+      .catch((e: unknown) => {
+        setLoadMoreError(describeApiError(e, 'Failed to load more executions'));
+      })
+      .finally(() => setLoadingMore(false));
   };
 
   const retryLoadMore = () => {
     setLoadMoreError(null);
-    setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
+    loadMore();
   };
-
-  const retry = () => {
-    setError(null);
-    loadInitial();
-  };
-
-  useEffect(() => {
-    loadInitial();
-  }, [loadInitial]);
 
   if (loading) return <Skeleton label="Loading executions..." />;
   if (error) return <EmptyState title="Failed to load executions" message={error} error={true} actionLabel="Retry" onAction={retry} />;
@@ -120,8 +110,6 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
   const filtered = filter === 'all'
     ? executions
     : executions.filter((e) => e.status === filter || (filter === 'failed' && inferRetrying(e)));
-
-  const retryingCount = executions.filter(inferRetrying).length;
 
   return (
     <section>
@@ -137,7 +125,7 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
           <Card title="Queue Running" value={queue.running ? 'Yes' : 'No'} />
           <Card title="Queued" value={String(queue.byStatus['queued'] ?? 0)} />
           <Card title="Executing" value={String(queue.byStatus['executing'] ?? 0)} />
-          <Card title="Retrying" value={String(retryingCount)} />
+          <Card title="Retrying" value={String(queue.retrying ?? 0)} />
           <Card title="Failed" value={String(queue.byStatus['failed'] ?? 0)} />
           <Card title="Dead Letter" value={String(queue.byStatus['dead_letter'] ?? 0)} />
         </div>

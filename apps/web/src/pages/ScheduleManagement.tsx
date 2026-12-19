@@ -1,6 +1,7 @@
-import { useId } from 'react';
-import { useEffect, useState } from 'react';
+import { useId, useState } from 'react';
 import { api } from '../api';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import { ConfirmationModal, Skeleton } from '../components';
 import type { ScheduleRecord, SubmitPaymentIntent } from '../types';
 import { validateStellarAddressField, validateCronExpressionShape } from '../validation';
@@ -22,10 +23,8 @@ const CRON_PRESETS = [
 ];
 
 export function ScheduleManagement({ agentId, onError }: ScheduleManagementProps) {
-  const [schedules, setSchedules] = useState<ScheduleRecord[] | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // Track which schedule is being edited and its draft fields
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAsset, setEditAsset] = useState<string>('XLM');
@@ -38,16 +37,22 @@ export function ScheduleManagement({ agentId, onError }: ScheduleManagementProps
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
-  const load = () => {
-    api.listSchedules(agentId)
-      .then((r) => setSchedules(r.schedules))
-      .catch((e: any) => {
-        setError(e.message);
-        onError?.(e.message);
-      });
-  };
-
-  useEffect(() => { load(); }, [agentId]);
+  const {
+    data: schedules,
+    setData: setSchedules,
+    error,
+    reload: load,
+  } = useApiResource<ScheduleRecord[]>(
+    async () => {
+      const r = await api.listSchedules(agentId);
+      return r.schedules;
+    },
+    [agentId],
+    {
+      errorFallback: 'Failed to load schedules',
+      onError,
+    },
+  );
 
   const handleAction = async (scheduleId: string, action: 'pause' | 'resume' | 'disable') => {
     try {
@@ -55,8 +60,8 @@ export function ScheduleManagement({ agentId, onError }: ScheduleManagementProps
       else if (action === 'resume') await api.resumeSchedule(agentId, scheduleId);
       else await api.disableSchedule(agentId, scheduleId);
       load();
-    } catch (e: any) {
-      onError?.(e.message);
+    } catch (e: unknown) {
+      onError?.(describeApiError(e, 'Failed to update schedule'));
     }
   };
 
@@ -65,8 +70,8 @@ export function ScheduleManagement({ agentId, onError }: ScheduleManagementProps
     try {
       await api.deleteSchedule(agentId, scheduleId);
       load();
-    } catch (e: any) {
-      onError?.(e.message);
+    } catch (e: unknown) {
+      onError?.(describeApiError(e, 'Failed to delete schedule'));
     }
   };
 
@@ -173,8 +178,8 @@ export function ScheduleManagement({ agentId, onError }: ScheduleManagementProps
           : prev
       );
       cancelEdit();
-    } catch (e: any) {
-      setEditError(e.message ?? 'Failed to update schedule.');
+    } catch (e: unknown) {
+      setEditError(describeApiError(e, 'Failed to update schedule.'));
     } finally {
       setEditSaving(false);
     }
@@ -463,8 +468,8 @@ function CreateScheduleForm({ agentId, onSuccess, onError }: {
         timezone,
       });
       onSuccess();
-    } catch (e: any) {
-      const msg = e.message ?? 'Failed to create schedule';
+    } catch (e: unknown) {
+      const msg = describeApiError(e, 'Failed to create schedule');
       setError(msg);
       onError(msg);
     } finally {
