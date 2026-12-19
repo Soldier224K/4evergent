@@ -134,7 +134,7 @@ export function ExecutionList({ agentId: propAgentId, onError, onExecutionClick 
           })}
         </tbody>
       </table>
-      {loadMoreError && <div className="error" role="alert">{loadMoreError} <button className="btn btn-secondary btn-sm" onClick={() => { setLoadMoreError(null); setLoadingMore(true); loadPage(nextOffset, false).finally(() => setLoadingMore(false)); }}>Retry</button></div>}
+      {loadMoreError && <div className="error" role="alert">{loadMoreError} <button className="btn btn-secondary btn-sm" onClick={loadMore}>Retry</button></div>}
       <PaginationFooter hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} itemCount={executions.length} />
     </>
   );
