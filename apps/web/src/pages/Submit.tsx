@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { describeApiError } from '../apiErrors';
 import { useApiResource } from '../useApiResource';
-import type { SubmitPaymentIntent } from '../types';
+import type { AccountSettingsIntent, SubmitPaymentIntent } from '../types';
 import {
   isValidStellarAddress,
   validateAssetCodeField,
@@ -34,11 +34,22 @@ interface SubmitFieldErrors {
   destination?: string;
   trustlineAssetCode?: string;
   trustlineIssuer?: string;
+  settingValue?: string;
 }
+
+const ACCOUNT_SETTING_OPTIONS = [
+  'home_domain',
+  'inflation_destination',
+  'signer',
+  'thresholds',
+  'set_flags',
+  'clear_flags',
+] as const;
+type AccountSettingOption = (typeof ACCOUNT_SETTING_OPTIONS)[number];
 
 export default function Submit() {
   const [selectedAgent, setSelectedAgent] = useState('');
-  const [intentType, setIntentType] = useState<'payment' | 'trustline'>('payment');
+  const [intentType, setIntentType] = useState<'payment' | 'trustline' | 'account_settings'>('payment');
   const [amount, setAmount] = useState('');
   const [destination, setDestination] = useState('');
   const [assetCode, setAssetCode] = useState<'XLM' | 'USDC' | 'BTC' | 'other'>('XLM');
@@ -47,6 +58,8 @@ export default function Submit() {
   const [trustlineAssetCode, setTrustlineAssetCode] = useState('');
   const [trustlineIssuer, setTrustlineIssuer] = useState('');
   const [trustlineLimit, setTrustlineLimit] = useState('');
+  const [setting, setSetting] = useState<AccountSettingOption>('home_domain');
+  const [settingValue, setSettingValue] = useState('');
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +159,7 @@ export default function Submit() {
         })
         .catch((e: any) => handleFailure(selectedAgent, e))
         .finally(() => setLoading(false));
-    } else {
+    } else if (intentType === 'trustline') {
       const nextErrors: SubmitFieldErrors = {};
       const tlCodeErr = validateAssetCodeField(trustlineAssetCode, 'Trustline asset code');
       if (tlCodeErr) {
@@ -172,6 +185,35 @@ export default function Submit() {
       };
       const idempotencyKey = getOrCreateIdempotencyKey(selectedAgent, intent);
       api.submitTrustline(selectedAgent, intent, idempotencyKey)
+        .then((r) => {
+          attemptRef.current = null;
+          setResult({ agentId: r.agentId || selectedAgent, activityId: r.activityId, approvalId: r.approvalId, status: r.status });
+        })
+        .catch((e: any) => handleFailure(selectedAgent, e))
+        .finally(() => setLoading(false));
+    } else {
+      const trimmedValue = settingValue.trim();
+      if (!trimmedValue) {
+        setFieldErrors({ settingValue: 'Value is required and must be valid JSON' });
+        return;
+      }
+      let parsedValue: unknown;
+      try {
+        parsedValue = JSON.parse(trimmedValue);
+      } catch {
+        setFieldErrors({ settingValue: 'Value must be valid JSON (e.g. "example.com" or {"masterWeight": 1})' });
+        return;
+      }
+
+      setLoading(true);
+      const intent: AccountSettingsIntent = {
+        type: 'account_settings',
+        setting,
+        value: parsedValue,
+        reason,
+      };
+      const idempotencyKey = getOrCreateIdempotencyKey(selectedAgent, intent);
+      api.submitAccountSettings(selectedAgent, intent, idempotencyKey)
         .then((r) => {
           attemptRef.current = null;
           setResult({ agentId: r.agentId || selectedAgent, activityId: r.activityId, approvalId: r.approvalId, status: r.status });
@@ -252,6 +294,7 @@ export default function Submit() {
           <select id="intent-type" value={intentType} onChange={(e) => { setIntentType(e.target.value as any); setFieldErrors({}); }} className="select">
             <option value="payment">Payment</option>
             <option value="trustline">Trustline</option>
+            <option value="account_settings">Account Settings</option>
           </select>
         </div>
 
@@ -298,7 +341,7 @@ export default function Submit() {
               {fieldErrors.destination && <div className="field-error error" role="alert" data-testid="destination-error">{fieldErrors.destination}</div>}
             </div>
           </>
-        ) : (
+        ) : intentType === 'trustline' ? (
           <>
             <div className="field">
               <label htmlFor="tl-asset-code">Asset Code</label>
@@ -313,6 +356,35 @@ export default function Submit() {
             <div className="field">
               <label htmlFor="tl-limit">Trustline Limit (optional)</label>
               <input id="tl-limit" type="number" step="0.0000001" min="0" value={trustlineLimit} onChange={(e) => setTrustlineLimit(e.target.value)} placeholder="No limit" className="input" />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="field">
+              <label htmlFor="account-setting">Setting</label>
+              <select id="account-setting" value={setting} onChange={(e) => setSetting(e.target.value as AccountSettingOption)} className="select">
+                {ACCOUNT_SETTING_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="setting-value">Value (JSON)</label>
+              <textarea
+                id="setting-value"
+                rows={3}
+                value={settingValue}
+                onChange={(e) => {
+                  setSettingValue(e.target.value);
+                  setFieldErrors((p) => ({ ...p, settingValue: undefined }));
+                }}
+                placeholder='e.g. "example.com" or {"masterWeight": 1}'
+                className="input"
+                aria-describedby="setting-value-hint"
+                aria-invalid={Boolean(fieldErrors.settingValue)}
+              />
+              <div id="setting-value-hint" className="field-hint">Enter a valid JSON value for the selected setting.</div>
+              {fieldErrors.settingValue && <div className="field-error error" role="alert" data-testid="setting-value-error">{fieldErrors.settingValue}</div>}
             </div>
           </>
         )}

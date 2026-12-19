@@ -540,25 +540,26 @@ export default function AgentDetail() {
   );
 
   const {
-    data: agentData,
-    setData: setAgentData,
+    data: agent,
+    setData: setAgent,
     loading,
     error,
     reload: retry,
-  } = useApiResource<{ agent: AgentRecord; activity: ActivityRecord[] }>(
-    async () => {
-      const [a, act] = await Promise.all([
-        api.getAgent(agentId),
-        api.agentActivity(agentId, 20),
-      ]);
-      return { agent: a, activity: act.activity };
-    },
+  } = useApiResource<AgentRecord>(
+    () => api.getAgent(agentId),
     [agentId],
     { errorFallback: 'Failed to load agent' },
   );
 
-  const agent = agentData?.agent ?? null;
-  const activity = agentData?.activity ?? null;
+  const {
+    data: activity,
+    error: activityError,
+    reload: retryActivity,
+  } = useApiResource<ActivityRecord[]>(
+    async () => (await api.agentActivity(agentId, 20)).activity,
+    [agentId],
+    { errorFallback: 'Failed to load activity' },
+  );
 
   if (loading) {
     return <Skeleton label="Loading agent..." />;
@@ -576,8 +577,8 @@ export default function AgentDetail() {
   }
 
   const handleStatusChange = (newStatus: string) => {
-    setAgentData((prev) =>
-      prev ? { ...prev, agent: { ...prev.agent, status: newStatus as typeof prev.agent.status } } : prev,
+    setAgent((prev) =>
+      prev ? { ...prev, status: newStatus as typeof prev.status } : prev,
     );
   };
   const agentNames = buildAgentNameMap([agent]);
@@ -603,9 +604,14 @@ export default function AgentDetail() {
       </div>
       <div className="block">
         <h2>Recent Activity</h2>
-        {activity === null ? (
+        {activity === null && activityError === null ? (
           <Skeleton label="Loading activity..." />
-        ) : activity.length === 0 ? (
+        ) : activityError ? (
+          <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            <span>{activityError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={retryActivity}>Retry</button>
+          </div>
+        ) : activity && activity.length === 0 ? (
           <div className="empty-state">
             <p>This agent has no activity yet.</p>
           </div>

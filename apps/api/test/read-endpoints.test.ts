@@ -905,7 +905,7 @@ test("GET /approvals?status filters at the store level so hasMore reflects the f
 
 // ===== Malformed / oversized offset handling =====
 
-test("GET /activity with malformed offset falls back to 0", async () => {
+test("GET /activity rejects malformed offset and clamps negative offset to 0", async () => {
   const { baseUrl, close } = await startServer({
     policyRules: { maxTxAmount: { XLM: "1000" }, requireHumanApprovalForAmountAbove: "10" },
   });
@@ -923,12 +923,15 @@ test("GET /activity with malformed offset falls back to 0", async () => {
         }),
       });
     }
-    for (const bad of ["abc", "-5", "1e999", "null", "NaN"]) {
+    for (const bad of ["abc", "1e999", "null", "NaN"]) {
       const res = await get(baseUrl, `/activity?offset=${encodeURIComponent(bad)}`);
-      assert.equal(res.status, 200, `offset=${bad} should not error`);
-      assert.equal(res.body.activity.length, 3, `offset=${bad} should fall back to 0`);
-      assert.equal(res.body.hasMore, false);
+      assert.equal(res.status, 400, `offset=${bad} should return 400`);
+      assert.equal(res.body.code, "VALIDATION_ERROR");
     }
+    const neg = await get(baseUrl, "/activity?offset=-5");
+    assert.equal(neg.status, 200, "offset=-5 should clamp to 0");
+    assert.equal(neg.body.activity.length, 3);
+    assert.equal(neg.body.hasMore, false);
   } finally {
     await close();
   }
@@ -970,9 +973,8 @@ test("GET /executions with malformed and very large offsets", async () => {
       await executionStore.record(makeExecution({ status: "confirmed" }));
     }
     const bad = await get(baseUrl, "/executions?offset=notanumber");
-    assert.equal(bad.status, 200);
-    assert.equal(bad.body.executions.length, 3);
-    assert.equal(bad.body.hasMore, false);
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.code, "VALIDATION_ERROR");
 
     const huge = await get(baseUrl, "/executions?offset=1000000000000");
     assert.equal(huge.status, 200);

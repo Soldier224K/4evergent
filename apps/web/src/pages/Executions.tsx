@@ -56,10 +56,19 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const agentNames = useAgentNames();
+
+  const {
+    data: queue,
+    error: queueError,
+    reload: retryQueue,
+  } = useApiResource<QueueSummary>(
+    () => api.getQueueStatus(),
+    [],
+    { errorFallback: 'Failed to load queue status' },
+  );
 
   const {
     data: executions,
@@ -69,13 +78,9 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
     reload: retry,
   } = useApiResource<ExecutionRecord[]>(
     async () => {
-      const [r, q] = await Promise.all([
-        api.listAllExecutions(PAGE_SIZE, 0),
-        api.getQueueStatus(),
-      ]);
+      const r = await api.listAllExecutions(PAGE_SIZE, 0);
       setHasMore(r.hasMore);
       setNextOffset(r.executions.length);
-      setQueue(q);
       setLoadMoreError(null);
       return r.executions;
     },
@@ -120,7 +125,12 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
         </div>
       </div>
 
-      {queue && (
+      {queueError ? (
+        <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)', marginBottom: 'var(--space-md)' }}>
+          <span>{queueError}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={retryQueue}>Retry</button>
+        </div>
+      ) : queue && (
         <div className="cards" style={{ marginBottom: 'var(--space-md)' }}>
           <Card title="Queue Running" value={queue.running ? 'Yes' : 'No'} />
           <Card title="Queued" value={String(queue.byStatus['queued'] ?? 0)} />

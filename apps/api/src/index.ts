@@ -12,6 +12,7 @@ import type {
 } from "@4evergent/shared";
 import { toStroops, fromStroops } from "@4evergent/shared";
 import { API_ERRORS, type ApiErrorCode } from "./error-codes.js";
+import { parsePaginationQuery } from "./pagination.js";
 import { IntentValidator } from "@4evergent/agent-core";
 import { PolicyEngine, DEFAULT_RULES, validatePolicyRules, normalizePolicyRules, parseStrictAmount } from "@4evergent/policy";
 import { StellarAdapter } from "@4evergent/agent-core";
@@ -58,7 +59,6 @@ import {
   type PolicyConfigStore,
   createActivity,
   isOffsetAtCeiling,
-  clampOffset,
   getSharedConnection,
   getSchemaVersion,
   resolveIdempotencyWindowMs,
@@ -1341,40 +1341,14 @@ export async function createApiServer(options: ServerOptions) {
   async function handleListAgents(ctx: RequestContext, req: any, res: any) {
     const urlObj = new URL(req.url ?? "", "http://localhost");
     const capability = urlObj.searchParams.get("capability");
-    const hasLimit = urlObj.searchParams.has("limit");
-    const rawLimit = urlObj.searchParams.get("limit");
-    const hasOffset = urlObj.searchParams.has("offset");
-    const rawOffset = urlObj.searchParams.get("offset");
-
-    let limit: number | undefined;
-    if (hasLimit) {
-      // Empty string, non-numeric, or fractional values are rejected.
-      if (rawLimit === null || rawLimit.trim() === "") {
-        return apiError(res, "VALIDATION_ERROR", { message: "limit must be a valid integer" });
-      }
-      const parsed = Number(rawLimit);
-      if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
-        return apiError(res, "VALIDATION_ERROR", { message: "limit must be a valid integer" });
-      }
-      limit = Math.max(1, Math.min(MAX_LIMIT, parsed));
+    const pagination = parsePaginationQuery(urlObj.searchParams, {
+      max: MAX_LIMIT,
+      defaultLimit: MAX_LIMIT,
+    });
+    if (!pagination.ok) {
+      return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
     }
-
-    // Same strict validation as `limit`: empty, non-numeric, or fractional
-    // values are rejected. A negative offset clamps to 0 and an offset past
-    // MAX_OFFSET clamps to MAX_OFFSET (see clampOffset).
-    let offset = 0;
-    if (hasOffset) {
-      if (rawOffset === null || rawOffset.trim() === "") {
-        return apiError(res, "VALIDATION_ERROR", { message: "offset must be a valid integer" });
-      }
-      const parsed = Number(rawOffset);
-      if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) {
-        return apiError(res, "VALIDATION_ERROR", { message: "offset must be a valid integer" });
-      }
-      offset = clampOffset(parsed);
-    }
-
-    const effectiveLimit = limit ?? MAX_LIMIT;
+    const { limit: effectiveLimit, offset } = pagination;
     const [all, total] = capability !== null
       ? [
           await agentStore.listByCapability(ctx.ownerId!, capability, effectiveLimit, offset),
@@ -1618,8 +1592,9 @@ export async function createApiServer(options: ServerOptions) {
     if (!allowed) return apiError(res, "AGENT_NOT_FOUND");
     const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), ACTIVITY_STATUSES);
     if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const all =
       statusFilter.status === undefined
         ? await store.listByAgent(agentId, limit + 1, offset)
@@ -1633,8 +1608,9 @@ export async function createApiServer(options: ServerOptions) {
     const urlObj = new URL(req.url ?? "", "http://localhost");
     const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), APPROVAL_STATUSES);
     if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
-    const limit = Math.max(1, Math.min(200, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 200 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const rows = await approvals.listByOwner(ctx.ownerId!, limit, offset, statusFilter.status);
     const total = await approvals.countByOwner(ctx.ownerId!, statusFilter.status);
     // `truncated`: more matching rows exist beyond this page.
@@ -1801,8 +1777,9 @@ export async function createApiServer(options: ServerOptions) {
     if (!allowed) return apiError(res, "AGENT_NOT_FOUND");
     const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), APPROVAL_STATUSES);
     if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const rows =
       statusFilter.status === undefined
         ? await approvals.listByAgent(agentId, limit + 1, offset)
@@ -1852,8 +1829,9 @@ export async function createApiServer(options: ServerOptions) {
     if (!allowed) return apiError(res, "AGENT_NOT_FOUND");
     const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), SCHEDULE_STATUSES);
     if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const all = await schedules.listByAgent(agentId, limit + 1, offset, statusFilter.status);
     const page = all.slice(0, limit);
     const hasMore = all.length > limit && !isOffsetAtCeiling(offset);
@@ -2111,8 +2089,9 @@ export async function createApiServer(options: ServerOptions) {
     if (!agentId) return apiError(res, "INVALID_PATH_PARAM");
     const allowed = await authorizationService.canAccessAgent(ctx, agentId);
     if (!allowed) return apiError(res, "AGENT_NOT_FOUND");
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const all = await executionStore.listByAgent(agentId, limit + 1, offset);
     const executions = all.slice(0, limit);
     for (const e of executions) {
@@ -2188,8 +2167,9 @@ export async function createApiServer(options: ServerOptions) {
 
   async function handleListExecutions(ctx: RequestContext, req: any, res: any) {
     const urlObj = new URL(req.url ?? "", "http://localhost");
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const all = await executionStore.listByOwner(ctx.ownerId!, limit + 1, offset);
     const executions = all.slice(0, limit);
     for (const e of executions) {
@@ -2203,8 +2183,9 @@ export async function createApiServer(options: ServerOptions) {
     const urlObj = new URL(req.url ?? "", "http://localhost");
     const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), ACTIVITY_STATUSES);
     if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const all = await store.listByOwner(ctx.ownerId!, limit + 1, offset, statusFilter.status);
     const activity = all.slice(0, limit);
     const hasMore = all.length > limit && !isOffsetAtCeiling(offset);
@@ -2213,8 +2194,9 @@ export async function createApiServer(options: ServerOptions) {
 
   async function handleGlobalListSchedules(ctx: RequestContext, req: any, res: any) {
     const urlObj = new URL(req.url ?? "", "http://localhost");
-    const limit = Math.max(1, Math.min(100, Number(urlObj.searchParams.get("limit") ?? 50) || 50));
-    const offset = Math.max(0, Number(urlObj.searchParams.get("offset") ?? 0) || 0);
+    const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
+    if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
+    const { limit, offset } = pagination;
     const all = await schedules.listByOwner(ctx.ownerId!, limit + 1, offset);
     const page = all.slice(0, limit);
     const hasMore = all.length > limit && !isOffsetAtCeiling(offset);
