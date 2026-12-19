@@ -64,3 +64,28 @@ test("DevAuthProvider: empty apiKeys config returns the default owner", async ()
 
   assert.deepEqual(result, { subject: "dev-user", ownerId: "default-owner" });
 });
+
+test("DevAuthProvider: non-Bearer header returns the default owner", async () => {
+  const provider = new DevAuthProvider({
+    defaultOwnerId: "default-owner",
+    apiKeys: { "known-key-123": "mapped-owner" },
+  });
+
+  const result = await provider.authenticate({
+    headers: { authorization: "Basic known-key-123" },
+  });
+
+  assert.deepEqual(result, { subject: "dev-user", ownerId: "default-owner" });
+});
+
+test("DevAuthProvider: omitted apiKeys config returns the default owner", async () => {
+  const provider = new DevAuthProvider({
+    defaultOwnerId: "default-owner",
+  });
+
+  const result = await provider.authenticate({
+    headers: { authorization: "Bearer known-key-123" },
+  });
+
+  assert.deepEqual(result, { subject: "dev-user", ownerId: "default-owner" });
+});
