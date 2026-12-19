@@ -42,6 +42,10 @@ export class InMemoryScheduleStore implements ScheduleStore {
       .slice(safeOffset, safeOffset + clampLimit(limit));
   }
 
+  async countActive(): Promise<number> {
+    return [...this.records.values()].filter((record) => record.status === "active").length;
+  }
+
   async listDue(before: string, limit = 50): Promise<ScheduleRecord[]> {
     return [...this.records.values()]
       .filter((r) => r.status === "active" && r.nextRunAt <= before)
@@ -224,6 +228,11 @@ export class SQLiteScheduleStore implements ScheduleStore {
       .prepare("SELECT * FROM schedules WHERE owner_id = ? ORDER BY next_run_at ASC LIMIT ? OFFSET ?")
       .all(ownerId, clampLimit(limit), clampOffset(offset)) as unknown as ScheduleRow[];
     return rows.map((r) => rowToScheduleRecord(r));
+  }
+
+  async countActive(): Promise<number> {
+    const row = this.db.prepare("SELECT COUNT(*) AS count FROM schedules WHERE status = 'active'").get() as { count: number };
+    return Number(row.count);
   }
 
   async listDue(before: string, limit = 50): Promise<ScheduleRecord[]> {

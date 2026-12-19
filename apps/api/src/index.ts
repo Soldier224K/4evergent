@@ -1188,7 +1188,8 @@ export async function createApiServer(options: ServerOptions) {
 
       // Public readiness: bounded/cached dependency reads, fresh worker status.
       if (method === "GET" && url === "/health/ready") {
-        return dependencyReadiness().then(dependencies => {
+        return dependencyReadiness().then(async dependencies => {
+          const activeSchedules = options.scheduler?.enabled ? 0 : (await schedules.countActive?.() ?? 0);
           const checks = {
             ...dependencies,
             executionQueue: options.executionQueue?.enabled
@@ -1196,9 +1197,10 @@ export async function createApiServer(options: ServerOptions) {
             scheduler: options.scheduler?.enabled
               ? (scheduler?.isRunning() ? "ok" : "fail") : "disabled",
           };
+          const schedulerUnavailable = checks.scheduler === "disabled" && activeSchedules > 0;
           const status = dependencies.horizon === "fail" || dependencies.database === "fail"
             ? "unavailable"
-            : checks.executionQueue === "fail" || checks.scheduler === "fail" ? "degraded" : "ok";
+            : checks.executionQueue === "fail" || checks.scheduler === "fail" || schedulerUnavailable ? "degraded" : "ok";
           return json(res, { status, checks }, status === "ok" ? 200 : 503);
         });
       }
@@ -1943,19 +1945,14 @@ export async function createApiServer(options: ServerOptions) {
       updatedAt: now,
     });
 
+    const schedulerWarning = options.scheduler?.enabled
+      ? undefined
+      : "The scheduler is disabled (SCHEDULER_ENABLED is not \"1\"); this schedule is saved but will not run until the scheduler is enabled.";
     if (decision.result === "requires_approval") {
-      return json(
-        res,
-        {
-          schedule,
-          policyDecision: decision,
-          warning: `Each scheduled run will require human approval (${decision.rule}: ${decision.reason})`,
-        },
-        201
-      );
+      const approvalWarning = `Each scheduled run will require human approval (${decision.rule}: ${decision.reason})`;
+      return json(res, { schedule, policyDecision: decision, warning: [approvalWarning, schedulerWarning].filter(Boolean).join(" ") }, 201);
     }
-
-    return json(res, { schedule }, 201);
+    return json(res, schedulerWarning ? { schedule, warning: schedulerWarning } : { schedule }, 201);
   }
 
   async function handleUpdateSchedule(ctx: RequestContext, req: any, res: any) {
