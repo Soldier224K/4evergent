@@ -302,7 +302,7 @@ describe('ExecutionDetail retry/cancel actions', () => {
       mockGetExecution.mockResolvedValue({ execution: makeExecution({ activityId: null }) });
       renderDetail();
       await waitFor(() => {
-        expect(screen.getByText('Execution')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: /execution/i })).toBeInTheDocument();
       });
       expect(screen.queryByText('View Activity')).not.toBeInTheDocument();
     });

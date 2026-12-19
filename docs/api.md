@@ -699,7 +699,7 @@ summaries and are not counted as failed or dead-letter executions in overview co
 ### GET /agent-queue
 
 Queue summary for the caller's executions. Returns
-`{ "running": boolean, "byStatus": Record<string, number> }`.
+`{ "running": boolean, "byStatus": Record<string, number>, "retrying": number }`, where `retrying` matches `retryingExecutions` from `GET /overview/attention`.
 `404` with `{"code":"EXECUTION_QUEUE_DISABLED",...}` if the queue is off.
 
 ---

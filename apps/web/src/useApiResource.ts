@@ -80,7 +80,7 @@ export function useApiResource<T>(
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Caller-supplied deps are spread in deliberately; the effect re-runs when they change.
   }, [...deps, enabled, reloadKey]);
 
   return { data, setData, loading, error, setError, reload };

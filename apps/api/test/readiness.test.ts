@@ -53,6 +53,7 @@ test("readiness: Horizon failure returns 503 without leaking errors; liveness st
     assert.equal(live.status, 200);
     assert.deepEqual(await live.json(), {
       status: "ok",
+      signerAvailable: true,
       signerAccountId: signer.getAccountId(),
       version: expectedApiVersion,
       schemaVersion: null,
@@ -188,6 +189,7 @@ test("health: in-memory server reports package version and null schemaVersion", 
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), {
       status: "ok",
+      signerAvailable: true,
       signerAccountId: signer.getAccountId(),
       version: expectedApiVersion,
       schemaVersion: null,
@@ -208,6 +210,7 @@ test("health: file-backed SQLite server reports package version and live _meta.s
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), {
       status: "ok",
+      signerAvailable: true,
       signerAccountId: signer.getAccountId(),
       version: expectedApiVersion,
       schemaVersion: expectedSchemaVersion,

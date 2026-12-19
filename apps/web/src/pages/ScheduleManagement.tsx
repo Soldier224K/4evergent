@@ -200,7 +200,7 @@ export function ScheduleManagement({ agentId, onError }: ScheduleManagementProps
         <CreateScheduleForm
           agentId={agentId}
           onSuccess={() => { setShowCreate(false); load(); }}
-          onError={(e) => { setError(e); onError?.(e); }}
+          onError={(e) => onError?.(e)}
         />
       )}
 

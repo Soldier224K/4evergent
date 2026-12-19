@@ -85,7 +85,7 @@ describe('Landing page', () => {
     );
 
     expect(screen.getByText("Built for what's next.")).toBeInTheDocument();
-    expect(screen.getByText('Persistent identity, Stellar address and a capability set.')).toBeInTheDocument();
+    expect(screen.getByText('Persistent identity and capabilities; all agents share the server signer account.')).toBeInTheDocument();
     expect(screen.getByText('Tx and daily limits, allowed assets, destinations and contracts.')).toBeInTheDocument();
     expect(screen.getByText('Schema-typed payment and trustline requests.')).toBeInTheDocument();
     expect(screen.getByText('Fee, operations and warnings before any signature.')).toBeInTheDocument();
