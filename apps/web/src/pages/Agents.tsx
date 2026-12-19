@@ -1,14 +1,14 @@
-import { useEffect, useRef , useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { AgentRecord } from '../types';
 import { StatusBadge, Skeleton, EmptyState } from '../components';
 
 export default function Agents() {
-  const [agents, setAgents] = useState<AgentRecord[] | null>(null);
   const [totalAgents, setTotalAgents] = useState<number | null>(null);
   const [agentsTruncated, setAgentsTruncated] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -19,19 +19,24 @@ export default function Agents() {
   const modalRef = useRef<HTMLDivElement>(null);
   const titleId = 'create-agent-title';
 
-  const load = () => {
-    // Page through GET /agents so owners with more than one page (200) of
-    // agents see all of them instead of silently losing the oldest ones.
-    api.listAllAgents()
-      .then((a) => {
-        setAgents(a.agents);
-        setTotalAgents(a.total);
-        setAgentsTruncated(a.truncated);
-      })
-      .catch((e: any) => setError(e.message));
-  };
-
-  useEffect(() => { load(); }, []);
+  const {
+    data: agents,
+    setData: setAgents,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<AgentRecord[]>(
+    async () => {
+      // Page through GET /agents so owners with more than one page (200) of
+      // agents see all of them instead of silently losing the oldest ones.
+      const a = await api.listAllAgents();
+      setTotalAgents(a.total);
+      setAgentsTruncated(a.truncated);
+      return a.agents;
+    },
+    [],
+    { errorFallback: 'Failed to load agents' },
+  );
 
   useEffect(() => {
     if (!showCreate) return;
@@ -83,20 +88,15 @@ export default function Agents() {
       setAgents((prev) => [...(prev ?? []), res.agent]);
       setTotalAgents((prev) => (prev === null ? prev : prev + 1));
       navigate(`/agents/${res.agent.id}`);
-    } catch (e: any) {
-      setCreateError(e.message);
+    } catch (e: unknown) {
+      setCreateError(describeApiError(e, 'Failed to create agent'));
     } finally {
       setCreating(false);
     }
   };
 
-  const retry = () => {
-    setError(null);
-    load();
-  };
-
   if (error) return <EmptyState title="Failed to load agents" message={error} error={true} actionLabel="Retry" onAction={retry} />;
-  if (agents === null) return <Skeleton label="Loading agents..." />;
+  if (loading || agents === null) return <Skeleton label="Loading agents..." />;
 
   return (
     <section>

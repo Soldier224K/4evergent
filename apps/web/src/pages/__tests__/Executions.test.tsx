@@ -375,4 +375,23 @@ describe('Executions page', () => {
     await user.selectOptions(select, 'confirmed');
     expect(screen.getByText('exec-1'.slice(0, 8))).toBeInTheDocument();
   });
+
+  it('displays server-wide queue.retrying count in the Retrying card', async () => {
+    mockListAllExecutions.mockResolvedValue({
+      executions: [],
+      hasMore: false,
+    });
+    mockGetQueueStatus.mockResolvedValue({
+      running: true,
+      byStatus: { failed: 5, queued: 2 },
+      retrying: 3,
+    });
+    render(<MemoryRouter><Executions /></MemoryRouter>);
+
+    await waitFor(() => {
+      expect(screen.getByText('Retrying')).toBeInTheDocument();
+    });
+    const retryingCard = screen.getByText('Retrying').closest('.card')!;
+    expect(retryingCard).toHaveTextContent('3');
+  });
 });

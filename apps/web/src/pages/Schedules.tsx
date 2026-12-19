@@ -1,7 +1,9 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { buildAgentNameMap } from '../agentNames';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { AgentRecord, ScheduleRecord } from '../types';
 import { AgentName, EmptyState, Skeleton } from '../components';
 
@@ -15,17 +17,16 @@ function ScheduleStatusBadge({ status }: { status: string }) {
 }
 
 export default function Schedules() {
-  const [schedules, setSchedules] = useState<ScheduleRecord[] | null>(null);
-  const [agents, setAgents] = useState<AgentRecord[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    try {
-      setError(null);
+  const {
+    data,
+    loading,
+    error,
+    reload: loadAll,
+  } = useApiResource<{ schedules: ScheduleRecord[]; agents: AgentRecord[] }>(
+    async () => {
       const { agents: allAgents } = await api.listAllAgents();
-      setAgents(allAgents);
-
       const perAgentLists = await Promise.all(
         allAgents.map(async (agent) => {
           const collected: ScheduleRecord[] = [];
@@ -37,21 +38,16 @@ export default function Schedules() {
             offset += page.schedules.length;
           }
           return collected;
-        })
+        }),
       );
-
       const combined = perAgentLists
         .flat()
         .sort((a, b) => a.nextRunAt.localeCompare(b.nextRunAt));
-      setSchedules(combined);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load schedules');
-    }
-  }, []);
-
-  useEffect(() => {
-    loadAll().catch(() => {});
-  }, [loadAll]);
+      return { schedules: combined, agents: allAgents };
+    },
+    [],
+    { errorFallback: 'Failed to load schedules' },
+  );
 
   const handleAction = async (agentId: string, scheduleId: string, action: 'pause' | 'resume' | 'disable') => {
     try {
@@ -59,9 +55,9 @@ export default function Schedules() {
       if (action === 'pause') await api.pauseSchedule(agentId, scheduleId);
       else if (action === 'resume') await api.resumeSchedule(agentId, scheduleId);
       else await api.disableSchedule(agentId, scheduleId);
-      await loadAll();
-    } catch (e: any) {
-      setActionError(e?.message ?? 'Failed to update schedule');
+      loadAll();
+    } catch (e: unknown) {
+      setActionError(describeApiError(e, 'Failed to update schedule'));
     }
   };
 
@@ -72,14 +68,16 @@ export default function Schedules() {
         message={error}
         error={true}
         actionLabel="Retry"
-        onAction={() => { loadAll().catch(() => {}); }}
+        onAction={loadAll}
       />
     );
   }
 
-  if (schedules === null) {
+  if (loading || data === null) {
     return <Skeleton label="Loading schedules..." />;
   }
+
+  const { schedules, agents } = data;
 
   const agentNames = buildAgentNameMap(agents);
 

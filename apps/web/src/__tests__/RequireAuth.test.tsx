@@ -106,7 +106,10 @@ describe('validateSession', () => {
 
     mockApiMe.mockRejectedValue(new TypeError('Failed to fetch'));
     const resultNetwork = await validateSession();
-    expect(resultNetwork).toEqual({ status: 'unreachable', reason: 'Failed to fetch' });
+    expect(resultNetwork).toEqual({
+      status: 'unreachable',
+      reason: 'Could not reach the API server. Check your network connection and verify the API URL.',
+    });
     expect(mockClearAuth).not.toHaveBeenCalled();
   });
 });
@@ -177,7 +180,9 @@ describe('RequireAuth', () => {
     await waitFor(() => {
       expect(screen.getByText('API unavailable')).toBeInTheDocument();
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Failed to fetch');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not reach the API server. Check your network connection and verify the API URL.',
+    );
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard')).not.toBeInTheDocument();

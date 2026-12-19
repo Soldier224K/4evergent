@@ -751,4 +751,45 @@ describe('AgentDetail Regression', () => {
     expect(screen.getByText('Approval Threshold')).toBeInTheDocument();
     expect(screen.queryByText(/Failed to load policy summary/)).not.toBeInTheDocument();
   });
+
+  test('#327: renders per-asset limit inputs for non-XLM allowed assets and saves them', async () => {
+    const multiAssetPolicy = {
+      ...defaultPolicyResponse,
+      policy: {
+        ...defaultPolicyResponse.policy,
+        allowedAssets: ['XLM', 'USDC'],
+      },
+    };
+    mockGetPolicy.mockResolvedValue(multiAssetPolicy);
+    mockUpdatePolicy.mockResolvedValue({
+      ...multiAssetPolicy,
+      version: 2,
+      policy: {
+        ...multiAssetPolicy.policy,
+        maxTxAmount: { XLM: '100', USDC: '50' },
+        dailySpendingLimit: { XLM: '500', USDC: '250' },
+      },
+    });
+
+    render(<MemoryRouter initialEntries={['/agents/agent-1']}><Routes><Route path="/agents/:agentId" element={<AgentDetail />} /></Routes></MemoryRouter>);
+
+    const maxUsdc = await screen.findByLabelText(/Max Transaction Amount \(USDC\)/i);
+    const dailyUsdc = await screen.findByLabelText(/Daily Spending Limit \(USDC\)/i);
+    expect(maxUsdc).toHaveValue(null);
+    expect(dailyUsdc).toHaveValue(null);
+
+    fireEvent.change(maxUsdc, { target: { value: '50' } });
+    fireEvent.change(dailyUsdc, { target: { value: '250' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Policy' }));
+
+    await waitFor(() => {
+      expect(mockUpdatePolicy).toHaveBeenCalledWith(
+        'agent-1',
+        expect.objectContaining({
+          maxTxAmount: { XLM: '100', USDC: '50' },
+          dailySpendingLimit: { XLM: '500', USDC: '250' },
+        }),
+      );
+    });
+  });
 });

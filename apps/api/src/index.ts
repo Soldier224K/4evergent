@@ -2137,7 +2137,11 @@ export async function createApiServer(options: ServerOptions) {
     if (!executionQueue) {
       return apiError(res, "EXECUTION_QUEUE_DISABLED");
     }
-    const execCounts = await executionStore.countByOwner(ctx.ownerId!);
+    const stuckOlderThan = new Date(Date.now() - STUCK_EXECUTION_THRESHOLD_MS).toISOString();
+    const [execCounts, attention] = await Promise.all([
+      executionStore.countByOwner(ctx.ownerId!),
+      executionStore.countAttentionByOwner(ctx.ownerId!, { stuckOlderThan }),
+    ]);
     const byStatus: Record<string, number> = {};
     for (const [status, count] of Object.entries(execCounts)) {
       if (count > 0) byStatus[status] = count;
@@ -2145,6 +2149,7 @@ export async function createApiServer(options: ServerOptions) {
     return json(res, {
       running: executionQueue.isRunning(),
       byStatus,
+      retrying: attention.retrying,
     });
   }
 

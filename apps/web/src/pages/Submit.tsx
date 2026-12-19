@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { SubmitPaymentIntent } from '../types';
 import {
   isValidStellarAddress,
@@ -35,7 +37,6 @@ interface SubmitFieldErrors {
 }
 
 export default function Submit() {
-  const [agents, setAgents] = useState<{ id: string; displayName: string }[]>([]);
   const [selectedAgent, setSelectedAgent] = useState('');
   const [intentType, setIntentType] = useState<'payment' | 'trustline'>('payment');
   const [amount, setAmount] = useState('');
@@ -64,21 +65,27 @@ export default function Submit() {
     return key;
   };
 
-  useEffect(() => {
-    api.listAllAgents()
-      .then((a) => {
-        setAgents(a.agents.map((x) => ({ id: x.id, displayName: x.displayName })));
-        if (a.agents.length > 0) setSelectedAgent(a.agents[0]!.id);
-      })
-      .catch((e: any) => setError(e.message));
-  }, []);
+  const { data: loadedAgents } = useApiResource<{ id: string; displayName: string }[]>(
+    async () => {
+      const a = await api.listAllAgents();
+      const mapped = a.agents.map((x) => ({ id: x.id, displayName: x.displayName }));
+      if (mapped.length > 0) setSelectedAgent((prev) => prev || mapped[0]!.id);
+      return mapped;
+    },
+    [],
+    {
+      errorFallback: 'Failed to load agents',
+      onError: (msg) => setError(msg),
+    },
+  );
+  const agents = loadedAgents ?? [];
 
   const handleFailure = (agentId: string, e: any) => {
     if (e instanceof ApiError && e.responseBody && typeof e.responseBody === 'object') {
       const body = e.responseBody as any;
       if (body.activityId) {
         setFailure({
-          message: e.message,
+          message: describeApiError(e, 'Intent was rejected'),
           agentId,
           activityId: body.activityId,
           policyDecision: body.policyDecision,
@@ -86,7 +93,7 @@ export default function Submit() {
         return;
       }
     }
-    setError(e?.message ?? 'Failed to submit intent');
+    setError(describeApiError(e, 'Failed to submit intent'));
   };
 
   const handleSubmit = (e: React.FormEvent) => {

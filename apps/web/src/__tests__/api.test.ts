@@ -347,6 +347,33 @@ describe('describeApiError', () => {
   it('uses the server message for unknown codes', () => {
     expect(describeApiError(new ApiError(400, 'bad thing', 'VALIDATION_ERROR'), 'fallback')).toBe('bad thing');
   });
+
+  it('turns generic validation failure into an actionable message', () => {
+    expect(describeApiError(new ApiError(400, 'Validation failed', 'VALIDATION_ERROR'), 'fallback')).toBe(
+      'Please check your input and try again.',
+    );
+  });
+
+  it('maps network TypeError to an actionable message', () => {
+    expect(describeApiError(new TypeError('Failed to fetch'), 'fallback')).toBe(
+      'Could not reach the API server. Check your network connection and verify the API URL.',
+    );
+  });
+
+  it('maps raw API error status strings to actionable messages', () => {
+    expect(describeApiError(new ApiError(502, 'API error 502'), 'fallback')).toBe(
+      'The API server is temporarily unavailable or unreachable (502). Please try again shortly.',
+    );
+  });
+
+  it('maps RATE_LIMITED and INTERNAL_ERROR codes', () => {
+    expect(describeApiError(new ApiError(429, 'rate_limited', 'RATE_LIMITED'), 'fallback')).toBe(
+      'Too many requests. Wait a moment and try again.',
+    );
+    expect(describeApiError(new ApiError(500, 'internal_error', 'INTERNAL_ERROR'), 'fallback')).toBe(
+      'The server encountered an unexpected error. Please try again.',
+    );
+  });
 });
 
 describe('intent submission Idempotency-Key header', () => {

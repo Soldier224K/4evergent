@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { buildAgentNameMap } from '../agentNames';
+import { useApiResource } from '../useApiResource';
 import { AgentName, Card, Skeleton, EmptyState, StatusBadge, Section } from '../components';
 import type { AgentRecord, ActivityRecord, ApprovalRecord } from '../types';
 
@@ -13,57 +13,49 @@ interface AttentionCounts {
   stuckExecutions: number;
 }
 
+interface OverviewData {
+  health: string;
+  agents: AgentRecord[];
+  approvals: ApprovalRecord[];
+  activity: ActivityRecord[];
+}
+
 export default function Overview() {
-  const [health, setHealth] = useState<string | null>(null);
-  const [agents, setAgents] = useState<AgentRecord[]>([]);
-  const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
-  const [activity, setActivity] = useState<ActivityRecord[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [attention, setAttention] = useState<AttentionCounts | null>(null);
-  const [attentionError, setAttentionError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const { data, loading, error, reload: retry } = useApiResource<OverviewData>(
+    async () => {
+      const [h, a, ap, act] = await Promise.all([
+        api.health(),
+        // Page through GET /agents so the status counts cover every agent,
+        // not just the first 200.
+        api.listAllAgents(),
+        api.listApprovals('pending_approval'),
+        api.listActivity(),
+      ]);
+      return {
+        health: h.signerAccountId,
+        agents: a.agents,
+        approvals: ap.approvals,
+        activity: act.activity,
+      };
+    },
+    [],
+    { errorFallback: 'Could not reach the API server. Check your network connection and verify the API URL.' },
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setAttentionError(null);
-    (async () => {
-      try {
-        const [h, a, ap, act] = await Promise.all([
-          api.health(),
-          // Page through GET /agents so the status counts cover every agent,
-          // not just the first 200.
-          api.listAllAgents(),
-          api.listApprovals('pending_approval'),
-          api.listActivity(),
-        ]);
-        if (cancelled) return;
-        setHealth(h.signerAccountId);
-        setAgents(a.agents);
-        setApprovals(ap.approvals);
-        setActivity(act.activity);
-
-        try {
-          const att = await api.getOverviewAttention();
-          if (!cancelled) setAttention(att);
-        } catch (e: any) {
-          if (!cancelled) setAttentionError(e.message ?? 'Failed to load operational status');
-        }
-      } catch (e: any) {
-        if (!cancelled) setError(e.message ?? 'Failed to fetch');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [reloadKey]);
-
-  const retry = () => setReloadKey((k) => k + 1);
+  const { data: attention, error: attentionError } = useApiResource<AttentionCounts>(
+    () => api.getOverviewAttention(),
+    [data],
+    {
+      enabled: Boolean(data),
+      errorFallback: 'Failed to load operational status',
+    },
+  );
 
   if (loading) return <Skeleton label="Connecting to API..." />;
   if (error) return <EmptyState title="API Unavailable" message={error} error={true} actionLabel="Retry" onAction={retry} />;
+  if (!data) return <Skeleton label="Connecting to API..." />;
+
+  const { health, agents, approvals, activity } = data;
 
   const activeAgents = agents.filter((a) => a.status === 'active').length;
   const pausedAgents = agents.filter((a) => a.status === 'paused').length;
