@@ -13,19 +13,6 @@ const KNOWN_DRIFTS = {
     deadDocumentedCodes: ["AGENT_STATUS_CONFLICT"],
     missingDocumentationCodes: ["POLICY_UNAVAILABLE", "POLICY_DENIED", "APPROVAL_CONFLICT", "INTERNAL_ERROR"],
   },
-  "#387": {
-    paginationFields: {
-      "/agents": ["hasMore", "truncated", "total"],
-      "/approvals": ["hasMore", "truncated", "total"],
-      "/agents/{id}/approvals": ["hasMore"],
-      "/agents/{id}/activity": ["hasMore"],
-      "/activity": ["hasMore"],
-      "/agents/{id}/schedules": ["hasMore"],
-      "/agents/{id}/executions": ["hasMore"],
-      "/executions": ["hasMore"],
-    },
-    paginationDocFields: ["hasMore", "truncated", "total"],
-  },
 };
 
 function collectTextFiles(directory) {
@@ -39,7 +26,7 @@ function collectTextFiles(directory) {
 
 export function validateOpenApiContracts({
   errorCodesSource, docsApi, emittedSources, openapi,
-  paginationRequirements = {}, paginationDocFields = [], knownDrifts = {},
+  paginationRequirements = {}, paginationDocFields = [], paginationQueryPaths = [], knownDrifts = {},
 }) {
   const problems = [];
   const defined = new Set([...errorCodesSource.matchAll(/^\s{2}([A-Z][A-Z0-9_]+):\s*\{/gm)].map((m) => m[1]));
@@ -72,6 +59,15 @@ export function validateOpenApiContracts({
   const paginationDocAllowed = new Set(knownDrifts["#387"]?.paginationDocFields ?? []);
   for (const field of paginationDocFields) {
     if (!docsApi.includes(field) && !paginationDocAllowed.has(field)) problems.push("docs/api.md omits pagination field: " + field);
+  }
+  for (const path of paginationQueryPaths) {
+    const params = openapi.paths?.[path]?.get?.parameters ?? [];
+    for (const requiredParam of ["limit", "offset"]) {
+      const found = params.find((p) => p.in === "query" && p.name === requiredParam);
+      if (!found) {
+        problems.push("GET " + path + " omits query parameter: " + requiredParam);
+      }
+    }
   }
   return problems;
 }
@@ -131,6 +127,7 @@ function main() {
     openapi: doc,
     paginationRequirements,
     paginationDocFields: ["hasMore", "truncated", "total"],
+    paginationQueryPaths: Object.keys(paginationRequirements),
     knownDrifts: KNOWN_DRIFTS,
   }));
   if (problems.length) fail("\n  " + problems.join("\n  "));

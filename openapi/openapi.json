@@ -152,6 +152,18 @@
               "maximum": 200,
               "default": 200
             }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Pagination offset. Clamped to 0-10000.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -167,6 +179,15 @@
                       "items": {
                         "$ref": "#/components/schemas/AgentRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "total": {
+                      "type": "integer"
                     }
                   }
                 }
@@ -540,6 +561,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Clamped to 1-200.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Pagination offset. Clamped to 0-10000.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -555,6 +600,15 @@
                       "items": {
                         "$ref": "#/components/schemas/ApprovalRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "total": {
+                      "type": "integer"
                     }
                   }
                 }
@@ -637,6 +691,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Clamped to 1-100.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Pagination offset. Clamped to 0-10000.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -655,6 +733,9 @@
                       "items": {
                         "$ref": "#/components/schemas/ApprovalRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -703,6 +784,18 @@
             "description": "Clamped to 1-100."
           },
           {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "description": "Pagination offset. Clamped to 0-10000."
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -727,6 +820,9 @@
                       "items": {
                         "$ref": "#/components/schemas/ActivityRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -821,6 +917,18 @@
             "description": "Clamped to 1-100."
           },
           {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "description": "Pagination offset. Clamped to 0-10000."
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -842,6 +950,9 @@
                       "items": {
                         "$ref": "#/components/schemas/ActivityRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -1152,6 +1263,18 @@
             "description": "Clamped to 1-100."
           },
           {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "description": "Pagination offset. Clamped to 0-10000."
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -1176,6 +1299,9 @@
                       "items": {
                         "$ref": "#/components/schemas/ScheduleRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -1560,6 +1686,18 @@
               "default": 50
             },
             "description": "Clamped to 1-100."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "description": "Pagination offset. Clamped to 0-10000."
           }
         ],
         "responses": {
@@ -1578,6 +1716,9 @@
                       "items": {
                         "$ref": "#/components/schemas/ExecutionRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -1616,6 +1757,18 @@
               "default": 50
             },
             "description": "Clamped to 1-100."
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 0
+            },
+            "description": "Pagination offset. Clamped to 0-10000."
           }
         ],
         "responses": {
@@ -1631,6 +1784,9 @@
                       "items": {
                         "$ref": "#/components/schemas/ExecutionRecord"
                       }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
                     }
                   }
                 }

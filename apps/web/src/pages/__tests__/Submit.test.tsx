@@ -3,9 +3,10 @@ import { test, expect, describe, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '../../api';
 
-const { mockSubmitPayment, mockSubmitTrustline, mockListAllAgents } = vi.hoisted(() => ({
+const { mockSubmitPayment, mockSubmitTrustline, mockSubmitAccountSettings, mockListAllAgents } = vi.hoisted(() => ({
   mockSubmitPayment: vi.fn(),
   mockSubmitTrustline: vi.fn(),
+  mockSubmitAccountSettings: vi.fn(),
   mockListAllAgents: vi.fn(),
 }));
 
@@ -17,6 +18,7 @@ vi.mock('../../api', async (importOriginal) => {
       listAllAgents: mockListAllAgents,
       submitPayment: mockSubmitPayment,
       submitTrustline: mockSubmitTrustline,
+      submitAccountSettings: mockSubmitAccountSettings,
     },
   };
 });
@@ -497,5 +499,94 @@ describe('Submit', () => {
     expect(mockSubmitPayment.mock.calls[2]![2]).toBe('99999999-9999-4999-8999-999999999999');
 
     uuidSpy.mockRestore();
+  });
+
+  test('submits account_settings intent with parsed JSON value and shows View activity link', async () => {
+    mockSubmitAccountSettings.mockResolvedValue({
+      activityId: 'act-settings-1',
+      status: 'submitted',
+    });
+
+    renderSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Agent')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Intent Type'), { target: { value: 'account_settings' } });
+    fireEvent.change(screen.getByLabelText('Setting'), { target: { value: 'thresholds' } });
+    fireEvent.change(screen.getByLabelText('Value (JSON)'), { target: { value: '{"masterWeight": 1}' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Update thresholds' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Intent' }));
+
+    await waitFor(() => {
+      expect(mockSubmitAccountSettings).toHaveBeenCalledWith(
+        'agent-1',
+        {
+          type: 'account_settings',
+          setting: 'thresholds',
+          value: { masterWeight: 1 },
+          reason: 'Update thresholds',
+        },
+        expect.any(String),
+      );
+    });
+
+    expect(screen.getByText('View activity').closest('a')).toHaveAttribute(
+      'href',
+      '/agents/agent-1/activity/act-settings-1',
+    );
+  });
+
+  test('rejects invalid JSON value for account_settings client-side', async () => {
+    renderSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Agent')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Intent Type'), { target: { value: 'account_settings' } });
+    fireEvent.change(screen.getByLabelText('Setting'), { target: { value: 'home_domain' } });
+    fireEvent.change(screen.getByLabelText('Value (JSON)'), { target: { value: '{not valid json' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Set home domain' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Intent' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('setting-value-error')).toHaveTextContent('Value must be valid JSON');
+    });
+    expect(mockSubmitAccountSettings).not.toHaveBeenCalled();
+  });
+
+  test('surfaces policy denial clearly for account_settings submission', async () => {
+    mockSubmitAccountSettings.mockRejectedValue(
+      new ApiError(403, 'Policy denied', 'POLICY_DENIED', undefined, {
+        activityId: 'act-denied-1',
+        policyDecision: {
+          result: 'deny',
+          reason: 'account_settings is disabled by policy',
+          rule: 'txTypeRestrictions',
+        },
+      }),
+    );
+
+    renderSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Agent')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Intent Type'), { target: { value: 'account_settings' } });
+    fireEvent.change(screen.getByLabelText('Setting'), { target: { value: 'home_domain' } });
+    fireEvent.change(screen.getByLabelText('Value (JSON)'), { target: { value: '"example.com"' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Set home domain' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Intent' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('account_settings is disabled by policy');
+    });
+    expect(screen.getByText('View activity').closest('a')).toHaveAttribute(
+      'href',
+      '/agents/agent-1/activity/act-denied-1',
+    );
   });
 });

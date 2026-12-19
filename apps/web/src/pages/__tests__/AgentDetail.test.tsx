@@ -3,12 +3,13 @@ import { test, expect, describe, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import AgentDetail from '../AgentDetail';
 
-const { mockGetPolicy, mockUpdatePolicy, mockUpdateAgentStatus, mockGetAgentSpending, mockGetAgent } = vi.hoisted(() => ({
+const { mockGetPolicy, mockUpdatePolicy, mockUpdateAgentStatus, mockGetAgentSpending, mockGetAgent, mockAgentActivity } = vi.hoisted(() => ({
   mockGetPolicy: vi.fn(),
   mockUpdatePolicy: vi.fn(),
   mockUpdateAgentStatus: vi.fn(),
   mockGetAgentSpending: vi.fn(),
   mockGetAgent: vi.fn(),
+  mockAgentActivity: vi.fn(),
 }));
 
 const defaultAgent = {
@@ -27,7 +28,7 @@ const defaultAgent = {
 vi.mock('../../api', () => ({
   api: {
     getAgent: mockGetAgent || vi.fn().mockResolvedValue(defaultAgent),
-    agentActivity: vi.fn().mockResolvedValue({ agentId: 'agent-1', activity: [] }),
+    agentActivity: mockAgentActivity,
     listSchedules: vi.fn().mockResolvedValue({ agentId: 'agent-1', schedules: [] }),
     listAgentExecutions: vi.fn().mockResolvedValue({ agentId: 'agent-1', executions: [] }),
     getAgentSpending: mockGetAgentSpending,
@@ -74,6 +75,7 @@ describe('AgentDetail Policy Section', () => {
     vi.clearAllMocks();
     mockGetAgent.mockResolvedValue(defaultAgent);
     mockGetAgentSpending.mockResolvedValue(defaultSpendingResponse);
+    mockAgentActivity.mockResolvedValue({ agentId: 'agent-1', activity: [] });
   });
 
   test('policy loads from API on mount', async () => {
@@ -323,6 +325,7 @@ describe('AgentDetail Control Center', () => {
     vi.clearAllMocks();
     mockGetAgent.mockResolvedValue(defaultAgent);
     mockGetAgentSpending.mockResolvedValue(defaultSpendingResponse);
+    mockAgentActivity.mockResolvedValue({ agentId: 'agent-1', activity: [] });
   });
 
   test('status controls render for active agent', async () => {
@@ -791,5 +794,19 @@ describe('AgentDetail Regression', () => {
         }),
       );
     });
+  });
+
+  test('renders agent details when recent activity fails and shows inline error with retry', async () => {
+    mockGetPolicy.mockResolvedValue(defaultPolicyResponse);
+    mockAgentActivity.mockRejectedValue(new Error('Activity fetch failed'));
+
+    render(<MemoryRouter initialEntries={['/agents/agent-1']}><Routes><Route path="/agents/:agentId" element={<AgentDetail />} /></Routes></MemoryRouter>);
+
+    await waitFor(() => {
+      expect(screen.getByText('Test Agent')).toBeInTheDocument();
+      expect(screen.getByText('Activity fetch failed')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Failed to load agent')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });

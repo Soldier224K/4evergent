@@ -49,11 +49,11 @@ describe('Overview page', () => {
     expect(screen.getByText('Connecting to API...')).toBeInTheDocument();
   });
 
-  it('shows the timeout error with a Retry action', async () => {
+  it('shows the timeout error with a Retry action when all primary loads fail', async () => {
     mockHealth.mockRejectedValue(new Error('Request timed out.'));
-    mockListAllAgents.mockResolvedValue({ agents: [], total: 0, truncated: false });
-    mockListApprovals.mockResolvedValue({ approvals: [] });
-    mockListActivity.mockResolvedValue({ activity: [] });
+    mockListAllAgents.mockRejectedValue(new Error('Request timed out.'));
+    mockListApprovals.mockRejectedValue(new Error('Request timed out.'));
+    mockListActivity.mockRejectedValue(new Error('Request timed out.'));
 
     render(
       <MemoryRouter>
@@ -323,5 +323,52 @@ describe('Overview page', () => {
     expect(screen.getByText('activity')).toBeInTheDocument();
     expect(screen.getByText('agent-12345678')).toBeInTheDocument();
     expect(screen.getByText('submitted')).toBeInTheDocument();
+  });
+
+  it('renders primary sections when one secondary fetch fails and shows an inline error', async () => {
+    mockHealth.mockResolvedValue({
+      status: 'ok',
+      signerAccountId: 'GD6WTESTACCOUNT1234567890',
+    });
+    mockListAllAgents.mockResolvedValue({
+      agents: [
+        {
+          id: 'agent-1',
+          displayName: 'Agent 1',
+          description: '',
+          ownerId: 'o1',
+          stellarAddress: 'G1',
+          capabilities: ['payment'],
+          status: 'active',
+          active: true,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      total: 1,
+      truncated: false,
+    });
+    mockListApprovals.mockResolvedValue({ approvals: [] });
+    mockListActivity.mockRejectedValue(new Error('Activity endpoint down'));
+    mockGetOverviewAttention.mockResolvedValue({
+      pendingApprovals: 0,
+      failedExecutions: 0,
+      deadLetterExecutions: 0,
+      retryingExecutions: 0,
+      stuckExecutions: 0,
+    });
+
+    render(
+      <MemoryRouter>
+        <Overview />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Signer Account')).toBeInTheDocument();
+      expect(screen.getByText('Activity endpoint down')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('API Unavailable')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });

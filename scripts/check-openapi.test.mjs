@@ -35,3 +35,34 @@ test("checker rejects a list response missing a pagination field returned by its
   });
   assert.ok(problems.some((problem) => problem.includes("GET /items") && problem.includes("hasMore")));
 });
+
+test("checker rejects a list endpoint omitting limit or offset query parameter", () => {
+  const openapi = {
+    paths: {
+      "/items": {
+        get: {
+          parameters: [{ name: "limit", in: "query", schema: { type: "integer" } }],
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: { type: "object", properties: { items: { type: "array" }, hasMore: { type: "boolean" } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const problems = validateOpenApiContracts({
+    errorCodesSource: "",
+    docsApi: "",
+    emittedSources: "",
+    openapi,
+    paginationRequirements: { "/items": ["hasMore"] },
+    paginationQueryPaths: ["/items"],
+    knownDrifts: noDrifts,
+  });
+  assert.ok(problems.some((problem) => problem.includes("GET /items") && problem.includes("offset")));
+});

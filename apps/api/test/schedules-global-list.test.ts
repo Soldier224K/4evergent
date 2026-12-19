@@ -326,28 +326,26 @@ test("GET /schedules hasMore is false on last page", async () => {
   }
 });
 
-test("GET /schedules handles invalid limit gracefully", async () => {
+test("GET /schedules rejects invalid limit with 400 VALIDATION_ERROR", async () => {
   const { baseUrl, close } = await startServer();
   try {
-    // Invalid limits should be treated as default
     const res = await get(baseUrl, "/schedules?limit=abc");
-    assert.equal(res.status, 200);
-    assert.ok(Array.isArray(res.body.schedules));
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, "VALIDATION_ERROR");
   } finally {
     await close();
   }
 });
 
-test("GET /schedules handles invalid offset gracefully", async () => {
+test("GET /schedules rejects invalid offset with 400 VALIDATION_ERROR", async () => {
   const { baseUrl, close, scheduleStore, registerAgent } = await startServer();
   try {
     const agent = await registerAgent("test-agent", OWNER_A, "Test Agent");
     await scheduleStore.create(makeSchedule(OWNER_A, agent.id, 1));
 
-    // Invalid offset should be treated as 0
     const res = await get(baseUrl, "/schedules?offset=abc");
-    assert.equal(res.status, 200);
-    assert.equal(res.body.schedules.length, 1);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, "VALIDATION_ERROR");
   } finally {
     await close();
   }

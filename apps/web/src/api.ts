@@ -95,6 +95,7 @@ import type {
   ApprovalRecord,
   SubmitPaymentIntent,
   SubmitTrustlineIntent,
+  AccountSettingsIntent,
   ScheduleRecord,
   ExecutionRecord,
   QueueSummary,
@@ -235,6 +236,15 @@ export const api = {
     return request<IntentResponse>(`/agents/${encodeURIComponent(agentId)}/intents`, {
       method: 'POST',
       body: JSON.stringify({ ...intent, type: 'trustline' }),
+      ...(trimmedKey ? { headers: { 'Idempotency-Key': trimmedKey } } : {}),
+    });
+  },
+
+  submitAccountSettings: (agentId: string, intent: AccountSettingsIntent, idempotencyKey?: string) => {
+    const trimmedKey = idempotencyKey?.trim();
+    return request<IntentResponse>(`/agents/${encodeURIComponent(agentId)}/intents`, {
+      method: 'POST',
+      body: JSON.stringify({ ...intent, type: 'account_settings' }),
       ...(trimmedKey ? { headers: { 'Idempotency-Key': trimmedKey } } : {}),
     });
   },

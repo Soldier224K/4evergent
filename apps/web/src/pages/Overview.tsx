@@ -13,54 +13,94 @@ interface AttentionCounts {
   stuckExecutions: number;
 }
 
-interface OverviewData {
-  health: string;
-  agents: AgentRecord[];
-  approvals: ApprovalRecord[];
-  activity: ActivityRecord[];
-}
-
 export default function Overview() {
-  const { data, loading, error, reload: retry } = useApiResource<OverviewData>(
-    async () => {
-      const [h, a, ap, act] = await Promise.all([
-        api.health(),
-        // Page through GET /agents so the status counts cover every agent,
-        // not just the first 200.
-        api.listAllAgents(),
-        api.listApprovals('pending_approval'),
-        api.listActivity(),
-      ]);
-      return {
-        health: h.signerAccountId,
-        agents: a.agents,
-        approvals: ap.approvals,
-        activity: act.activity,
-      };
-    },
+  const {
+    data: health,
+    loading: healthLoading,
+    error: healthError,
+    reload: retryHealth,
+  } = useApiResource<string>(
+    async () => (await api.health()).signerAccountId,
     [],
     { errorFallback: 'Could not reach the API server. Check your network connection and verify the API URL.' },
   );
 
-  const { data: attention, error: attentionError } = useApiResource<AttentionCounts>(
+  const {
+    data: agents,
+    loading: agentsLoading,
+    error: agentsError,
+    reload: retryAgents,
+  } = useApiResource<AgentRecord[]>(
+    async () => (await api.listAllAgents()).agents,
+    [],
+    { errorFallback: 'Failed to load agents' },
+  );
+
+  const {
+    data: approvals,
+    loading: approvalsLoading,
+    error: approvalsError,
+    reload: retryApprovals,
+  } = useApiResource<ApprovalRecord[]>(
+    async () => (await api.listApprovals('pending_approval')).approvals,
+    [],
+    { errorFallback: 'Failed to load approvals' },
+  );
+
+  const {
+    data: activity,
+    loading: activityLoading,
+    error: activityError,
+    reload: retryActivity,
+  } = useApiResource<ActivityRecord[]>(
+    async () => (await api.listActivity()).activity,
+    [],
+    { errorFallback: 'Failed to load recent activity' },
+  );
+
+  const anyPrimaryLoaded = Boolean(health !== null || agents !== null || approvals !== null || activity !== null);
+  const allPrimaryLoading = healthLoading && agentsLoading && approvalsLoading && activityLoading;
+  const allPrimaryFailed =
+    !healthLoading &&
+    !agentsLoading &&
+    !approvalsLoading &&
+    !activityLoading &&
+    Boolean(healthError && agentsError && approvalsError && activityError);
+
+  const { data: attention, error: attentionError, reload: retryAttention } = useApiResource<AttentionCounts>(
     () => api.getOverviewAttention(),
-    [data],
+    [anyPrimaryLoaded],
     {
-      enabled: Boolean(data),
+      enabled: anyPrimaryLoaded,
       errorFallback: 'Failed to load operational status',
     },
   );
 
-  if (loading) return <Skeleton label="Connecting to API..." />;
-  if (error) return <EmptyState title="API Unavailable" message={error} error={true} actionLabel="Retry" onAction={retry} />;
-  if (!data) return <Skeleton label="Connecting to API..." />;
+  const retryAll = () => {
+    retryHealth();
+    retryAgents();
+    retryApprovals();
+    retryActivity();
+  };
 
-  const { health, agents, approvals, activity } = data;
+  if (allPrimaryLoading && !anyPrimaryLoaded) return <Skeleton label="Connecting to API..." />;
+  if (allPrimaryFailed) {
+    return (
+      <EmptyState
+        title="API Unavailable"
+        message={healthError ?? 'Could not reach the API server.'}
+        error={true}
+        actionLabel="Retry"
+        onAction={retryAll}
+      />
+    );
+  }
 
-  const activeAgents = agents.filter((a) => a.status === 'active').length;
-  const pausedAgents = agents.filter((a) => a.status === 'paused').length;
-  const disabledAgents = agents.filter((a) => a.status === 'disabled').length;
-  const pendingApprovals = approvals.length;
+  const agentList = agents ?? [];
+  const activeAgents = agentList.filter((a) => a.status === 'active').length;
+  const pausedAgents = agentList.filter((a) => a.status === 'paused').length;
+  const disabledAgents = agentList.filter((a) => a.status === 'disabled').length;
+  const pendingApprovals = approvals?.length ?? 0;
 
   const hasAttention = attention && (
     attention.pendingApprovals > 0 ||
@@ -70,9 +110,9 @@ export default function Overview() {
     attention.stuckExecutions > 0
   );
 
-  const recentActivity = activity.slice(0, 10);
+  const recentActivity = (activity ?? []).slice(0, 10);
   const hasRecentActivity = recentActivity.length > 0;
-  const agentNames = buildAgentNameMap(agents);
+  const agentNames = buildAgentNameMap(agentList);
 
   return (
     <section>
@@ -83,19 +123,41 @@ export default function Overview() {
         </div>
       </div>
 
+      {healthError && (
+        <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+          <span>Signer health: {healthError}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={retryHealth}>Retry</button>
+        </div>
+      )}
+      {agentsError && (
+        <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+          <span>Agents: {agentsError}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={retryAgents}>Retry</button>
+        </div>
+      )}
+      {approvalsError && (
+        <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+          <span>Approvals: {approvalsError}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={retryApprovals}>Retry</button>
+        </div>
+      )}
+
       <div className="card-grid">
-        <Card title="Signer Account" value={health ? health.slice(0, 12) + '...' : 'unknown'} />
-        <Card title="Active Agents" value={String(activeAgents)} />
-        <Card title="Paused Agents" value={String(pausedAgents)} />
-        <Card title="Disabled Agents" value={String(disabledAgents)} />
-        <Card title="Pending Approvals" value={String(pendingApprovals)} />
+        <Card title="Signer Account" value={healthError ? 'Unavailable' : health ? health.slice(0, 12) + '...' : 'unknown'} />
+        <Card title="Active Agents" value={agentsError ? '-' : String(activeAgents)} />
+        <Card title="Paused Agents" value={agentsError ? '-' : String(pausedAgents)} />
+        <Card title="Disabled Agents" value={agentsError ? '-' : String(disabledAgents)} />
+        <Card title="Pending Approvals" value={approvalsError ? '-' : String(pendingApprovals)} />
       </div>
 
       <Section title="Needs Attention">
         {attention === null && !attentionError ? (
           <Skeleton label="Loading operational status..." />
         ) : attentionError ? (
-          <div className="error-banner">{attentionError}</div>
+          <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            <span>{attentionError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={retryAttention}>Retry</button>
+          </div>
         ) : hasAttention ? (
           <table className="table">
             <thead>
@@ -147,7 +209,14 @@ export default function Overview() {
         )}
       </Section>
 
-      {hasRecentActivity && (
+      {activityError ? (
+        <Section title="Recent Activity">
+          <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            <span>{activityError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={retryActivity}>Retry</button>
+          </div>
+        </Section>
+      ) : hasRecentActivity && (
         <Section title="Recent Activity">
           <div className="table-wrapper">
             <table className="table">
