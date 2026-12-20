@@ -621,7 +621,7 @@ export default function AgentDetail() {
               <tr><th>ID</th><th>Agent</th><th>Type</th><th>Amount</th><th>Status</th><th>Time</th></tr>
             </thead>
             <tbody>
-              {activity.map((r) => (
+              {(activity ?? []).map((r) => (
                 <tr key={r.id}>
                   <td><code>{r.id.slice(0, 8)}</code></td>
                   <td><AgentName agentId={r.agentId} agentNames={agentNames} /></td>
