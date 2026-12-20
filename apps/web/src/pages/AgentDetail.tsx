@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../api';
 import { buildAgentNameMap } from '../agentNames';
 import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { AgentRecord, ActivityRecord, PolicyRules } from '../types';
 import { ScheduleManagement } from './ScheduleManagement';
 import { ExecutionList } from './ExecutionList';
@@ -152,26 +153,14 @@ function deepClonePolicy(policy: PolicyRules): PolicyRules {
 }
 
 function PolicySummary({ agentId }: { agentId: string }) {
-  const [policy, setPolicy] = useState<PolicyRules | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    (async () => {
-      try {
-        const res = await api.getPolicy(agentId);
-        if (!cancelled) setPolicy(res.policy);
-      } catch (e: any) {
-        if (!cancelled) setError(e.message ?? 'Unknown error');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [agentId]);
+  const { data: policy, loading, error } = useApiResource<PolicyRules>(
+    async () => {
+      const res = await api.getPolicy(agentId);
+      return res.policy;
+    },
+    [agentId],
+    { errorFallback: 'Unknown error' },
+  );
 
   if (loading) return <Skeleton label="Loading policy summary..." />;
   if (error) return <div className="error" role="alert">Failed to load policy summary: {error}</div>;
@@ -219,34 +208,28 @@ function PolicySettings({ agentId }: { agentId: string }) {
   const [policy, setPolicy] = useState<PolicyRules | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [form, setForm] = useState<PolicyRules | null>(null);
   const [destinationChipError, setDestinationChipError] = useState<string | null>(null);
   const [assetChipError, setAssetChipError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await api.getPolicy(agentId);
-        if (cancelled) return;
+  const { loading, error: loadError } = useApiResource(
+    () => api.getPolicy(agentId),
+    [agentId],
+    {
+      errorFallback: 'Failed to load policy',
+      onSuccess: (res) => {
         setPolicy(deepClonePolicy(res.policy));
         setForm(deepClonePolicy(res.policy));
         setVersion(res.version);
         setUpdatedAt(res.updatedAt);
-      } catch (e: any) {
-        if (!cancelled) setError(e.message ?? 'Failed to load policy');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [agentId]);
+        setSaveError(null);
+      },
+    },
+  );
+  const error = saveError ?? loadError;
 
   const updateForm = (patch: Partial<PolicyRules>) => {
     setForm((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -307,7 +290,7 @@ function PolicySettings({ agentId }: { agentId: string }) {
     e.preventDefault();
     if (!form || saving) return;
     setSaving(true);
-    setError(null);
+    setSaveError(null);
     setSuccess(null);
     try {
       // #326: the policy engine only reads `requireHumanApprovalForAmountAbove`
@@ -325,8 +308,8 @@ function PolicySettings({ agentId }: { agentId: string }) {
       setVersion(res.version);
       setUpdatedAt(new Date().toISOString());
       setSuccess(`Policy updated (version ${res.version})`);
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to save policy');
+    } catch (e: unknown) {
+      setSaveError(describeApiError(e, 'Failed to save policy'));
     } finally {
       setSaving(false);
     }
@@ -339,6 +322,20 @@ function PolicySettings({ agentId }: { agentId: string }) {
   const isDirty =
     policy && JSON.stringify(form) !== JSON.stringify(policy);
 
+  const limitAssets = Array.from(
+    new Set([
+      'XLM',
+      ...form.allowedAssets,
+      ...Object.keys(form.maxTxAmount),
+      ...Object.keys(form.dailySpendingLimit),
+    ]),
+  ).filter(
+    (asset) =>
+      form.allowedAssets.includes(asset) ||
+      form.maxTxAmount[asset] !== undefined ||
+      form.dailySpendingLimit[asset] !== undefined,
+  );
+
   return (
     <form onSubmit={handleSave} className="policy-form">
       {error && <div className="error" role="alert">{error}</div>}
@@ -347,32 +344,49 @@ function PolicySettings({ agentId }: { agentId: string }) {
       <div className="policy-section">
         <h3>Limits</h3>
         <div className="form-grid">
-          <label>
-            <span>Max Transaction Amount (XLM)</span>
-            <input
-              id="policy-max-tx-xlm"
-              type="number"
-              step="0.0000001"
-              min="0"
-              value={form.maxTxAmount.XLM ?? ''}
-              onChange={(e) => updateAmountField('maxTxAmount', 'XLM', e.target.value)}
-              placeholder="100"
-            />
-            <small>Maximum amount allowed for a single intent. Transactions above this are denied.</small>
-          </label>
-          <label>
-            <span>Daily Spending Limit (XLM)</span>
-            <input
-              id="policy-daily-limit-xlm"
-              type="number"
-              step="0.0000001"
-              min="0"
-              value={form.dailySpendingLimit.XLM ?? ''}
-              onChange={(e) => updateAmountField('dailySpendingLimit', 'XLM', e.target.value)}
-              placeholder="500"
-            />
-            <small>Aggregate daily spending limit enforced by backend. Once reached, further intents are denied until the next day.</small>
-          </label>
+          {limitAssets.map((asset) => {
+            const slug = asset.toLowerCase();
+            const hasMaxTx = Boolean(form.maxTxAmount[asset]?.trim());
+            const hasDaily = Boolean(form.dailySpendingLimit[asset]?.trim());
+            return (
+              <div key={asset} className="policy-asset-limits" style={{ display: 'contents' }}>
+                <label>
+                  <span>Max Transaction Amount ({asset})</span>
+                  <input
+                    id={`policy-max-tx-${slug}`}
+                    type="number"
+                    step="0.0000001"
+                    min="0"
+                    value={form.maxTxAmount[asset] ?? ''}
+                    onChange={(e) => updateAmountField('maxTxAmount', asset, e.target.value)}
+                    placeholder={asset === 'XLM' ? '100' : 'Uncapped'}
+                  />
+                  <small>
+                    {hasMaxTx
+                      ? `Maximum ${asset} amount allowed for a single intent. Transactions above this are denied.`
+                      : `No per-transaction cap set — ${asset} intents have no max transaction limit.`}
+                  </small>
+                </label>
+                <label>
+                  <span>Daily Spending Limit ({asset})</span>
+                  <input
+                    id={`policy-daily-limit-${slug}`}
+                    type="number"
+                    step="0.0000001"
+                    min="0"
+                    value={form.dailySpendingLimit[asset] ?? ''}
+                    onChange={(e) => updateAmountField('dailySpendingLimit', asset, e.target.value)}
+                    placeholder={asset === 'XLM' ? '500' : 'Uncapped'}
+                  />
+                  <small>
+                    {hasDaily
+                      ? `Aggregate daily ${asset} spending limit enforced by backend. Once reached, further intents are denied until the next day.`
+                      : `No daily cap set — ${asset} daily spending is uncapped.`}
+                  </small>
+                </label>
+              </div>
+            );
+          })}
           <label>
             <span>Require Human Approval Above (XLM)</span>
             <input
@@ -514,49 +528,38 @@ function PolicySettings({ agentId }: { agentId: string }) {
 
 export default function AgentDetail() {
   const agentId = useParams<{ agentId: string }>().agentId ?? '';
-  const [agent, setAgent] = useState<AgentRecord | null>(null);
-  const [activity, setActivity] = useState<ActivityRecord[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [reloadKey, setReloadKey] = useState(0);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
-  const [spending, setSpending] = useState<SpendingData | null>(null);
-  const [spendingError, setSpendingError] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api.getAgentSpending(agentId);
-        setSpending(res.spending);
-      } catch (e: any) {
-        setSpendingError(e.message ?? 'Failed to load spending');
-      }
-    })();
-  }, [agentId]);
+  const { data: spending, error: spendingError } = useApiResource<SpendingData>(
+    async () => {
+      const res = await api.getAgentSpending(agentId);
+      return res.spending;
+    },
+    [agentId],
+    { errorFallback: 'Failed to load spending' },
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    (async () => {
-      try {
-        const [a, act] = await Promise.all([
-          api.getAgent(agentId),
-          api.agentActivity(agentId, 20),
-        ]);
-        if (cancelled) return;
-        setAgent(a);
-        setActivity(act.activity);
-      } catch (e: any) {
-        if (!cancelled) setError(e.message);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [agentId, reloadKey]);
+  const {
+    data: agent,
+    setData: setAgent,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<AgentRecord>(
+    () => api.getAgent(agentId),
+    [agentId],
+    { errorFallback: 'Failed to load agent' },
+  );
 
-  const retry = () => setReloadKey((k) => k + 1);
+  const {
+    data: activity,
+    error: activityError,
+    reload: retryActivity,
+  } = useApiResource<ActivityRecord[]>(
+    async () => (await api.agentActivity(agentId, 20)).activity,
+    [agentId],
+    { errorFallback: 'Failed to load activity' },
+  );
 
   if (loading) {
     return <Skeleton label="Loading agent..." />;
@@ -574,7 +577,9 @@ export default function AgentDetail() {
   }
 
   const handleStatusChange = (newStatus: string) => {
-    setAgent((prev) => prev ? { ...prev, status: newStatus as typeof prev.status } : prev);
+    setAgent((prev) =>
+      prev ? { ...prev, status: newStatus as typeof prev.status } : prev,
+    );
   };
   const agentNames = buildAgentNameMap([agent]);
 
@@ -599,9 +604,14 @@ export default function AgentDetail() {
       </div>
       <div className="block">
         <h2>Recent Activity</h2>
-        {activity === null ? (
+        {activity === null && activityError === null ? (
           <Skeleton label="Loading activity..." />
-        ) : activity.length === 0 ? (
+        ) : activityError ? (
+          <div className="error-banner" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            <span>{activityError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={retryActivity}>Retry</button>
+          </div>
+        ) : activity && activity.length === 0 ? (
           <div className="empty-state">
             <p>This agent has no activity yet.</p>
           </div>

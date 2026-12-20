@@ -80,6 +80,7 @@ async function startServer(opts: {
   auth?: boolean;
   policyRules?: Partial<PolicyRules>;
   registerAgent?: boolean;
+  executionQueue?: boolean;
 } = {}) {
   const activityStore = new InMemoryActivityStore();
   const approvalStore = new InMemoryApprovalStore();
@@ -101,6 +102,7 @@ async function startServer(opts: {
       ? undefined
       : new DevAuthProvider({ defaultOwnerId: "owner-a", apiKeys: { "owner-b-token": "owner-b" } }),
     policyRules: opts.policyRules,
+    executionQueue: opts.executionQueue ? { enabled: true, intervalMs: 60_000 } : undefined,
   });
 
   if (opts.registerAgent !== false) {
@@ -362,6 +364,30 @@ test("GET /agents/:id/spending returns 404 when the agent belongs to another own
   try {
     const response = await request(baseUrl, `/agents/${agentId}/spending`, "owner-b-token");
     assert.equal(response.status, 404);
+  } finally {
+    await close();
+  }
+});
+
+test("#383: GET /agent-queue returns retrying count matching GET /overview/attention", async () => {
+  // /agent-queue 404s with EXECUTION_QUEUE_DISABLED when the queue is off
+  // (documented contract), so this fixture enables it.
+  const { baseUrl, close, executionStore } = await startServer({ executionQueue: true });
+  try {
+    const nowIso = new Date().toISOString();
+    await executionStore.record(makeExecution("owner-a", "failed-retry-transient", "failed", {
+      nextRetryAt: nowIso, errorClass: "transient", attempt: 1,
+    }));
+    await executionStore.record(makeExecution("owner-a", "failed-plain", "failed"));
+
+    const [attention, queue] = await Promise.all([
+      request(baseUrl, "/overview/attention"),
+      request(baseUrl, "/agent-queue"),
+    ]);
+    assert.equal(attention.status, 200);
+    assert.equal(queue.status, 200);
+    assert.equal(queue.body.retrying, 1);
+    assert.equal(queue.body.retrying, attention.body.retryingExecutions);
   } finally {
     await close();
   }

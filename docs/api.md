@@ -458,13 +458,17 @@ Raw XDR in body → `400` with `{"message": ...}`.
 
 ### GET /approvals
 
-List caller's approvals (most recent 50). Query: `?status=<status>`
-optional filter. Returns `{ "approvals": ApprovalRecord[] }`.
+List caller's approvals (most recent 50). Query: `?limit=` (default 50, clamped
+1–200), `?offset=` (default 0, clamped 0–10_000), `?status=<status>` optional
+filter; non-integer `limit`/`offset` returns `400 VALIDATION_ERROR`.
+Returns `{ "approvals": ApprovalRecord[], "hasMore": boolean, "truncated": boolean, "total": number }`.
 
 ### GET /agents/:id/approvals
 
-List approvals for one agent (owner-scoped). Query: `?status=` filter.
-Returns `{ "agentId", "approvals": ApprovalRecord[] }`.
+List approvals for one agent (owner-scoped). Query: `?limit=` (default 50,
+clamped 1–100), `?offset=` (default 0, clamped 0–10_000), `?status=` filter;
+non-integer `limit`/`offset` returns `400 VALIDATION_ERROR`.
+Returns `{ "agentId": string, "approvals": ApprovalRecord[], "hasMore": boolean }`.
 
 ---
 
@@ -473,10 +477,12 @@ Returns `{ "agentId", "approvals": ApprovalRecord[] }`.
 ### GET /agents/:id/activity
 
 List activity records for an agent (owner-scoped).
-Query: `?limit=` (default 50, clamped 1–100), `?status=` optional filter
+Query: `?limit=` (default 50, clamped 1–100), `?offset=` (default 0, clamped
+0–10_000), `?status=` optional filter
 (`pending`, `rejected`, `requires_approval`, `approved`, `signed`, `submitted`,
-`failed`); an invalid status returns `400 VALIDATION_ERROR`.
-Returns `{ "agentId", "activity": ActivityRecord[] }`.
+`failed`); an invalid status or non-integer `limit`/`offset` returns
+`400 VALIDATION_ERROR`.
+Returns `{ "agentId": string, "activity": ActivityRecord[], "hasMore": boolean }`.
 
 ### GET /agents/:id/activity/:activityId
 
@@ -591,9 +597,10 @@ validator's error message. `201` → `{ "schedule": ScheduleRecord }`.
 ### GET /agents/:id/schedules
 
 List schedules for an agent (owner-scoped). Query: `?limit=`
-(default 50, clamped 1–100), `?status=` optional filter (`active`, `paused`,
-`disabled`); an invalid status returns `400 VALIDATION_ERROR`.
-Returns `{ "agentId", "schedules": [] }`.
+(default 50, clamped 1–100), `?offset=` (default 0, clamped 0–10_000),
+`?status=` optional filter (`active`, `paused`, `disabled`); an invalid status
+or non-integer `limit`/`offset` returns `400 VALIDATION_ERROR`.
+Returns `{ "agentId": string, "schedules": ScheduleRecord[], "hasMore": boolean }`.
 
 ### GET /agents/:id/schedules/:scheduleId
 
@@ -658,7 +665,21 @@ on-chain execution (retry, dead-letter, reconciliation).
 ### GET /agents/:id/executions
 
 List executions for an agent (owner-scoped). Query: `?limit=`
-(default 50, clamped 1–100). Returns `{ "agentId", "executions": [] }`.
+(default 50, clamped 1–100), `?offset=` (default 0, clamped 0–10_000);
+non-integer `limit`/`offset` returns `400 VALIDATION_ERROR`.
+Returns `{ "agentId": string, "executions": ExecutionRecord[], "hasMore": boolean }`.
+
+### GET /executions
+
+List all executions across every agent owned by the caller.
+
+Query parameters:
+- `limit` (integer, optional): Maximum number of executions to return (default 50, clamped 1–100).
+- `offset` (integer, optional): Number of executions to skip (default 0, clamped 0–10_000).
+
+Non-integer `limit` or `offset` returns `400 VALIDATION_ERROR`.
+
+Returns `{ "executions": ExecutionRecord[], "hasMore": boolean }`.
 
 ### GET /executions/:id
 
@@ -699,7 +720,7 @@ summaries and are not counted as failed or dead-letter executions in overview co
 ### GET /agent-queue
 
 Queue summary for the caller's executions. Returns
-`{ "running": boolean, "byStatus": Record<string, number> }`.
+`{ "running": boolean, "byStatus": Record<string, number>, "retrying": number }`, where `retrying` matches `retryingExecutions` from `GET /overview/attention`.
 `404` with `{"code":"EXECUTION_QUEUE_DISABLED",...}` if the queue is off.
 
 ---
@@ -721,13 +742,15 @@ Query parameters:
 | Parameter | Default | Max | Description |
 |---|---|---|---|
 | `limit` | `50` | `100` | Maximum number of records to return. Values outside 1–100 are clamped. |
-| `status` | — | — | Optional filter (`pending`, `rejected`, `requires_approval`, `approved`, `signed`, `submitted`, `failed`). An invalid status returns `400 VALIDATION_ERROR`. |
+| `offset` | `0` | `10,000` | Number of records to skip. Values outside 0–10,000 are clamped. |
+| `status` | — | — | Optional filter (`pending`, `rejected`, `requires_approval`, `approved`, `signed`, `submitted`, `failed`). An invalid status or non-integer `limit`/`offset` returns `400 VALIDATION_ERROR`. |
 
 Response `200`:
 
 ```json
 {
-  "activity": [ActivityRecord]
+  "activity": [ActivityRecord],
+  "hasMore": false
 }
 ```
 

@@ -1,6 +1,8 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../api';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ScheduleRecord } from '../types';
 import { PaginationFooter, Skeleton } from '../components';
 
@@ -14,38 +16,52 @@ const PAGE_SIZE = 50;
 export function ScheduleList({ agentId: propAgentId, onError }: ScheduleListProps) {
   const { agentId: routeAgentId } = useParams();
   const agentId = propAgentId ?? routeAgentId;
-  const [schedules, setSchedules] = useState<ScheduleRecord[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const loadPage = useCallback(async (offset: number, replace: boolean) => {
-    if (!agentId) return;
-    try {
-      const r = await api.listSchedules(agentId, PAGE_SIZE, offset);
-      setSchedules(replace ? r.schedules : (prev) => (prev ?? []).concat(r.schedules));
+  const {
+    data: schedules,
+    setData: setSchedules,
+    loading,
+    error,
+    setError,
+    reload,
+  } = useApiResource<ScheduleRecord[]>(
+    async () => {
+      const r = await api.listSchedules(agentId!, PAGE_SIZE, 0);
       setHasMore(r.hasMore);
-      setNextOffset(offset + r.schedules.length);
-    } catch (e: any) {
-      setError(e.message);
-      onError?.(e.message);
-    }
-  }, [agentId, onError]);
+      setNextOffset(r.schedules.length);
+      return r.schedules;
+    },
+    [agentId],
+    {
+      enabled: Boolean(agentId),
+      errorFallback: 'Failed to load schedules',
+      onError,
+    },
+  );
 
   const loadMore = useCallback(() => {
     if (!agentId) return;
     setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
-  }, [agentId, loadPage, nextOffset]);
-
-  useEffect(() => {
-    if (agentId) loadPage(0, true).catch(() => {});
-  }, [agentId, loadPage]);
+    api.listSchedules(agentId, PAGE_SIZE, nextOffset)
+      .then((r) => {
+        setSchedules((prev) => (prev ?? []).concat(r.schedules));
+        setHasMore(r.hasMore);
+        setNextOffset((prev) => prev + r.schedules.length);
+      })
+      .catch((e: unknown) => {
+        const msg = describeApiError(e, 'Failed to load more schedules');
+        setError(msg);
+        onError?.(msg);
+      })
+      .finally(() => setLoadingMore(false));
+  }, [agentId, nextOffset, onError, setError, setSchedules]);
 
   if (!agentId) return <div className="empty-state"><p>No agent specified.</p></div>;
   if (error) return <div className="error">{error}</div>;
-  if (schedules === null) return <Skeleton label="Loading schedules..." />;
+  if (loading || schedules === null) return <Skeleton label="Loading schedules..." />;
   if (schedules.length === 0) {
     return (
       <div className="empty-state">
@@ -59,9 +75,9 @@ export function ScheduleList({ agentId: propAgentId, onError }: ScheduleListProp
       if (action === 'pause') await api.pauseSchedule(agentId, scheduleId);
       else if (action === 'resume') await api.resumeSchedule(agentId, scheduleId);
       else await api.disableSchedule(agentId, scheduleId);
-      loadPage(0, true);
-    } catch (e: any) {
-      onError?.(e.message);
+      reload();
+    } catch (e: unknown) {
+      onError?.(describeApiError(e, 'Failed to update schedule'));
     }
   };
 

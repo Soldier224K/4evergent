@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames, resolveAgentName } from '../agentNames';
 import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ExecutionRecord, ExecutionStatus } from '../types';
 import { AgentName, Skeleton, EmptyState, DetailCard, IntentAmount, LifecycleTrail, getLifecycleState } from '../components';
 
@@ -47,25 +48,27 @@ function statusDescription(status: ExecutionStatus): string | null {
 
 export default function ExecutionDetail() {
   const { executionId } = useParams<{ executionId: string }>();
-  const [execution, setExecution] = useState<ExecutionRecord | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const agentNames = useAgentNames();
 
-  useEffect(() => {
-    if (!executionId) return;
-    setLoading(true);
-    setError(null);
-    api.getExecution(executionId)
-      .then((r) => setExecution(r.execution))
-      .catch((e: any) => setError(describeApiError(e, 'Failed to load execution')))
-      .finally(() => setLoading(false));
-  }, [executionId, reloadKey]);
-
-  const retry = () => setReloadKey((k) => k + 1);
+  const {
+    data: execution,
+    setData: setExecution,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<ExecutionRecord>(
+    async () => {
+      const r = await api.getExecution(executionId!);
+      return r.execution;
+    },
+    [executionId],
+    {
+      enabled: Boolean(executionId),
+      errorFallback: 'Failed to load execution',
+    },
+  );
 
   if (loading) return <Skeleton label="Loading execution..." />;
   if (error) return <EmptyState title="Failed to load execution" message={error} error={true} actionLabel="Retry" onAction={retry} />;

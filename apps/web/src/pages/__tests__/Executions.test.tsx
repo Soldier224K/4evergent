@@ -375,4 +375,60 @@ describe('Executions page', () => {
     await user.selectOptions(select, 'confirmed');
     expect(screen.getByText('exec-1'.slice(0, 8))).toBeInTheDocument();
   });
+
+  it('displays server-wide queue.retrying count in the Retrying card', async () => {
+    mockListAllExecutions.mockResolvedValue({
+      executions: [],
+      hasMore: false,
+    });
+    mockGetQueueStatus.mockResolvedValue({
+      running: true,
+      byStatus: { failed: 5, queued: 2 },
+      retrying: 3,
+    });
+    render(<MemoryRouter><Executions /></MemoryRouter>);
+
+    await waitFor(() => {
+      expect(screen.getByText('Retrying')).toBeInTheDocument();
+    });
+    const retryingCard = screen.getByText('Retrying').closest('.card')!;
+    expect(retryingCard).toHaveTextContent('3');
+  });
+
+  it('renders executions list when queue status fails and shows inline error with retry', async () => {
+    mockListAllExecutions.mockResolvedValue({
+      executions: [
+        {
+          id: 'exec-primary-1',
+          ownerId: 'owner-a',
+          agentId: 'agent-a',
+          approvalId: null,
+          activityId: null,
+          intent: { type: 'payment', asset: 'XLM', amount: '10', destination: 'G...', reason: 'test' },
+          status: 'confirmed',
+          policyDecision: null,
+          simulationResult: null,
+          txHash: 'tx-1',
+          error: null,
+          attempt: 1,
+          nextRetryAt: null,
+          startedAt: null,
+          completedAt: null,
+          errorClass: null,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      hasMore: false,
+    });
+    mockGetQueueStatus.mockRejectedValue(new Error('Queue status unavailable'));
+
+    render(<MemoryRouter><Executions /></MemoryRouter>);
+
+    await waitFor(() => {
+      expect(screen.getByText('exec-pri')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Queue status unavailable');
+    });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
 });

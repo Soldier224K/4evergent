@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames, resolveAgentName } from '../agentNames';
 import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ApprovalRecord, PolicyRules } from '../types';
 import {
   Address,
@@ -32,29 +33,33 @@ function formatAmount(value: number): string {
 
 export default function ApprovalDetail() {
   const { approvalId } = useParams<{ approvalId: string }>();
-  const [approval, setApproval] = useState<ApprovalRecord | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const [policy, setPolicy] = useState<PolicyRules | null>(null);
   const [policyUnavailable, setPolicyUnavailable] = useState(false);
   const [spending, setSpending] = useState<SpendingData | null>(null);
   const [spendingUnavailable, setSpendingUnavailable] = useState(false);
   const agentNames = useAgentNames();
 
-  useEffect(() => {
-    if (!approvalId) return;
-    setLoading(true);
-    setError(null);
-    api.approvalDetail(approvalId)
-      .then((r) => setApproval(r.approval))
-      .catch((e: any) => setError(describeApiError(e, 'Failed to load approval')))
-      .finally(() => setLoading(false));
-  }, [approvalId, reloadKey]);
+  const {
+    data: approval,
+    setData: setApproval,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<ApprovalRecord>(
+    async () => {
+      const r = await api.approvalDetail(approvalId!);
+      return r.approval;
+    },
+    [approvalId],
+    {
+      enabled: Boolean(approvalId),
+      errorFallback: 'Failed to load approval',
+    },
+  );
 
   // Decision context is advisory: policy/spending load independently of the
   // approval itself, and a failure only marks that card unavailable — it must
@@ -74,9 +79,7 @@ export default function ApprovalDetail() {
       .then((r) => { if (!cancelled) setSpending(r.spending); })
       .catch(() => { if (!cancelled) setSpendingUnavailable(true); });
     return () => { cancelled = true; };
-  }, [agentId, reloadKey]);
-
-  const retry = () => setReloadKey((k) => k + 1);
+  }, [agentId, approval]);
 
   const handleApprove = async () => {
     if (!approval || actionLoading) return;
@@ -89,11 +92,11 @@ export default function ApprovalDetail() {
       setApproval(r.approval);
     } catch (e: any) {
       if (e.code === 'AGENT_NOT_ACTIVE') {
-        setActionError(e.message ?? 'Agent is paused or disabled; approvals cannot be executed');
+        setActionError(describeApiError(e, 'Agent is paused or disabled; approvals cannot be executed'));
       } else if (e.status === 409) {
-        setActionError(e.message ?? 'Approval state changed; please refresh');
+        setActionError(describeApiError(e, 'Approval state changed; please refresh'));
       } else {
-        setActionError(e.message ?? 'Approve failed');
+        setActionError(describeApiError(e, 'Approve failed'));
       }
     } finally {
       setActionLoading(null);
@@ -111,9 +114,9 @@ export default function ApprovalDetail() {
       setApproval(r.approval);
     } catch (e: any) {
       if (e.status === 409) {
-        setActionError(e.message ?? 'Approval state changed; please refresh');
+        setActionError(describeApiError(e, 'Approval state changed; please refresh'));
       } else {
-        setActionError(e.message ?? 'Reject failed');
+        setActionError(describeApiError(e, 'Reject failed'));
       }
     } finally {
       setActionLoading(null);

@@ -448,6 +448,10 @@ async function startHarness(withQueue = false, withAuth = true): Promise<Harness
     scheduleStore: schedules,
     agentStore,
     executionQueue: withQueue ? { enabled: true, intervalMs: 60_000, concurrency: 1 } : undefined,
+    // Readiness reports degraded (503) when active schedules exist but the
+    // scheduler is off, so the success-path harness runs it too. The seeded
+    // schedule is due in an hour and never fires during the probes.
+    scheduler: withQueue ? { enabled: true, intervalMs: 60_000 } : undefined,
     authModule: withAuth
       ? createAuthModule({
           fallbackProvider: new DevAuthProvider({ defaultOwnerId: "test" }),

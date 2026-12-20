@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames } from '../agentNames';
+import { describeApiError } from '../apiErrors';
+import { useApiResource } from '../useApiResource';
 import type { ApprovalRecord } from '../types';
 import { AgentName, ApproveConfirmationModal, ConfirmationModal, Skeleton, EmptyState, IntentAmount, PaginationFooter } from '../components';
 
@@ -49,57 +51,63 @@ function decisionSummary(a: ApprovalRecord): string {
 
 export default function Approvals() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending_approval');
-  const [approvals, setApprovals] = useState<ApprovalRecord[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [total, setTotal] = useState<number | null>(null);
   const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [approveTarget, setApproveTarget] = useState<ApprovalRecord | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const agentNames = useAgentNames();
-  // Ignore responses from a superseded status filter so a slow fetch cannot
-  // overwrite the list for the status the operator is now viewing.
-  const requestSeq = useRef(0);
 
-  const loadPage = useCallback(async (offset: number, replace: boolean) => {
-    const seq = ++requestSeq.current;
-    try {
-      const r = await api.listApprovals(statusFilter, PAGE_SIZE, offset);
-      if (seq !== requestSeq.current) return;
-      setApprovals(replace ? r.approvals : (prev) => (prev ?? []).concat(r.approvals));
+  const {
+    data: approvals,
+    setData: setApprovals,
+    loading,
+    error,
+    reload: retry,
+  } = useApiResource<ApprovalRecord[]>(
+    async () => {
+      const r = await api.listApprovals(statusFilter, PAGE_SIZE, 0);
       setHasMore(r.hasMore);
       setTotal(r.total ?? null);
-      setNextOffset(offset + r.approvals.length);
-      if (!replace) setLoadMoreError(null);
-    } catch (e: any) {
-      if (seq !== requestSeq.current) return;
-      if (replace) setError(e.message);
-      else setLoadMoreError(e.message ?? 'Failed to load more approvals');
-    }
-  }, [statusFilter]);
+      setNextOffset(r.approvals.length);
+      setLoadMoreError(null);
+      return r.approvals;
+    },
+    [statusFilter],
+    { errorFallback: 'Failed to load approvals' },
+  );
 
-  useEffect(() => {
+  const handleStatusChange = (next: StatusFilter) => {
     setApprovals(null);
     setHasMore(false);
     setTotal(null);
     setNextOffset(0);
-    setError(null);
     setLoadMoreError(null);
-    loadPage(0, true).catch(() => {});
-  }, [loadPage]);
+    setStatusFilter(next);
+  };
 
   const loadMore = () => {
     setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
+    api.listApprovals(statusFilter, PAGE_SIZE, nextOffset)
+      .then((r) => {
+        setApprovals((prev) => (prev ?? []).concat(r.approvals));
+        setHasMore(r.hasMore);
+        setTotal(r.total ?? null);
+        setNextOffset((prev) => prev + r.approvals.length);
+        setLoadMoreError(null);
+      })
+      .catch((e: unknown) => {
+        setLoadMoreError(describeApiError(e, 'Failed to load more approvals'));
+      })
+      .finally(() => setLoadingMore(false));
   };
 
   const retryLoadMore = () => {
     setLoadMoreError(null);
-    setLoadingMore(true);
-    loadPage(nextOffset, false).finally(() => setLoadingMore(false));
+    loadMore();
   };
 
   const handleAction = (id: string, action: 'approve' | 'reject') => {
@@ -107,14 +115,9 @@ export default function Approvals() {
     setLoadingId(id);
     const call = action === 'approve' ? api.approve(id) : api.reject(id);
     call
-      .then(() => loadPage(0, true))
+      .then(() => retry())
       .catch(() => { /* list untouched on failure; row remains */ })
       .finally(() => setLoadingId(null));
-  };
-
-  const retry = () => {
-    setError(null);
-    loadPage(0, true).catch(() => {});
   };
 
   const isPendingView = statusFilter === 'pending_approval';
@@ -137,7 +140,7 @@ export default function Approvals() {
         <select
           id="approvals-status-filter"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+          onChange={(e) => handleStatusChange(e.target.value as StatusFilter)}
         >
           {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
@@ -145,7 +148,7 @@ export default function Approvals() {
 
       {error ? (
         <EmptyState title="Failed to load approvals" message={error} error={true} actionLabel="Retry" onAction={retry} />
-      ) : approvals === null ? (
+      ) : loading || approvals === null ? (
         <Skeleton label="Loading approvals..." />
       ) : approvals.length === 0 ? (
         <EmptyState title={EMPTY_STATES[statusFilter].title} message={EMPTY_STATES[statusFilter].message} />

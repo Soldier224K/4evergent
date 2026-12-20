@@ -19,6 +19,7 @@ export type {
   SimulationResult,
   PaymentIntent as SubmitPaymentIntent,
   TrustlineIntent as SubmitTrustlineIntent,
+  AccountSettingsIntent,
 } from '@4evergent/shared';
 
 type UnionKeys<T> = T extends unknown ? keyof T : never;
@@ -124,6 +125,7 @@ export interface ExecutionRecord {
 export interface QueueSummary {
   running: boolean;
   byStatus: Record<string, number>;
+  retrying?: number;
 }
 
 export interface ApiError {

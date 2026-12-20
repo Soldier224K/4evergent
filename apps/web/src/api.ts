@@ -64,7 +64,13 @@ async function request<T>(path: string, init?: RequestInit & { skipAuthClear?: b
     throw error;
   }
   if (!res.ok) {
-    const message = body?.error ?? `API error ${res.status}`;
+    const message = body?.error ?? (
+      res.status === 502 || res.status === 503 || res.status === 504
+        ? `The API server is temporarily unavailable or unreachable (${res.status}). Please try again shortly.`
+        : res.status >= 500
+          ? `The server encountered an unexpected error (${res.status}). Please try again.`
+          : `API error ${res.status}`
+    );
     // Probes (e.g. /auth/me during session bootstrap) must not wipe a stored
     // legacy bearer token — the caller decides how to handle 401.
     if (res.status === 401 && !skipAuthClear) {
@@ -89,6 +95,7 @@ import type {
   ApprovalRecord,
   SubmitPaymentIntent,
   SubmitTrustlineIntent,
+  AccountSettingsIntent,
   ScheduleRecord,
   ExecutionRecord,
   QueueSummary,
@@ -229,6 +236,15 @@ export const api = {
     return request<IntentResponse>(`/agents/${encodeURIComponent(agentId)}/intents`, {
       method: 'POST',
       body: JSON.stringify({ ...intent, type: 'trustline' }),
+      ...(trimmedKey ? { headers: { 'Idempotency-Key': trimmedKey } } : {}),
+    });
+  },
+
+  submitAccountSettings: (agentId: string, intent: AccountSettingsIntent, idempotencyKey?: string) => {
+    const trimmedKey = idempotencyKey?.trim();
+    return request<IntentResponse>(`/agents/${encodeURIComponent(agentId)}/intents`, {
+      method: 'POST',
+      body: JSON.stringify({ ...intent, type: 'account_settings' }),
       ...(trimmedKey ? { headers: { 'Idempotency-Key': trimmedKey } } : {}),
     });
   },

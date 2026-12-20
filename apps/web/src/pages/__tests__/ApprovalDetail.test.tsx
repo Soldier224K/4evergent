@@ -145,7 +145,7 @@ describe('ApprovalDetail', () => {
     fireEvent.click(trigger);
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Confirm approval' })).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
-      expect(screen.getByText('agent is paused; cannot approve intent')).toBeInTheDocument();
+      expect(screen.getByText('This agent is paused or disabled. Reactivate it before submitting new intents.')).toBeInTheDocument();
     });
   });
 

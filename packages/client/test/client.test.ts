@@ -218,3 +218,39 @@ test("client types cover cancelled executions, approvals pagination, and schedul
   assert.equal(result.truncated, true);
   assert.equal(result.total, 7);
 });
+
+test("constructor rejects an empty baseUrl and a missing fetch implementation", () => {
+  assert.throws(() => createClient({ baseUrl: "   " }), {
+    name: "TypeError",
+    message: "baseUrl is required",
+  });
+  assert.throws(
+    () => createClient({ baseUrl: "https://api.example.test", fetch: "not-a-function" as never }),
+    {
+      name: "TypeError",
+      message: "A fetch implementation is required (Node.js 22+ provides fetch)",
+    },
+  );
+});
+
+test("204 responses resolve undefined and a tokenless client sends no Authorization header", async () => {
+  const calls: CapturedRequest[] = [];
+  const client = createClient({
+    baseUrl: "https://api.example.test",
+    fetch: async (input, init = {}) => {
+      calls.push({
+        url: String(input),
+        method: init.method ?? "GET",
+        headers: new Headers(init.headers),
+        body: init.body,
+      });
+      return new Response(null, { status: 204 });
+    },
+  });
+
+  const result = await client.deleteSchedule("a", "s1");
+  assert.equal(result, undefined);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.method, "DELETE");
+  assert.equal(calls[0]!.headers.get("Authorization"), null);
+});
