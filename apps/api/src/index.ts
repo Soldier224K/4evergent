@@ -807,17 +807,6 @@ export async function createApiServer(options: ServerOptions) {
           };
         } catch (err: unknown) {
           if (context?.signal?.aborted) {
-            if (record.activityId && options.activityStore) {
-              try {
-                await options.activityStore.update(record.activityId, {
-                  status: "failed",
-                  error: "cancelled by user",
-                  updatedAt: new Date().toISOString(),
-                });
-              } catch {
-                // ActivityStore update failure is non-critical
-              }
-            }
             throw err;
           }
           // Pipeline failed before persisting activity (e.g., source account load failure).
@@ -842,6 +831,13 @@ export async function createApiServer(options: ServerOptions) {
             errorClass: classifyError(err),
             activityId: record.activityId ?? undefined,
           };
+        } finally {
+          // The pipeline may write an intermediate state after cancellation.
+          // Reconcile again after it unwinds, including when it returns early.
+          if (context?.signal?.aborted) {
+            const current = await executionStore.get(record.id);
+            if (current?.status === "cancelled") await finalizeCancelledExecution(current);
+          }
         }
       });
     };
@@ -2217,7 +2213,9 @@ export async function createApiServer(options: ServerOptions) {
     if (!execution) return apiError(res, "EXECUTION_NOT_FOUND");
 
     if (execution.status !== "failed" && execution.status !== "dead_letter") {
-      return apiError(res, "INVALID_EXECUTION_STATE", { message: `cannot retry execution in status '${execution.status}'` });
+      return apiError(res, "INVALID_EXECUTION_STATE", { message: execution.status === "cancelled"
+        ? "cancelled executions cannot be retried; submit a new intent"
+        : `cannot retry execution in status '${execution.status}'` });
     }
 
     const maxRetries = executionQueue["retryPolicy"]?.maxRetries ?? 3;
@@ -2279,7 +2277,27 @@ export async function createApiServer(options: ServerOptions) {
     }
     if (result.status === "conflict") return apiError(res, "EXECUTION_CONFLICT");
 
-    return json(res, { execution: result.execution, message: "execution cancelled" });
+    // Cancellation is terminal. Preserve the approval history and mark linked
+    // records failed so operators can see why the intent did not execute.
+    const cancelled = result.execution!;
+    await finalizeCancelledExecution(cancelled);
+    return json(res, { execution: cancelled, message: "execution cancelled; submit a new intent to execute again" });
+  }
+
+  async function finalizeCancelledExecution(cancelled: ExecutionRecord) {
+    const reason = cancelled.error ?? "cancelled by user";
+    const approval = cancelled.approvalId ? await approvals.get(cancelled.approvalId) : null;
+    if (approval && (approval.status === "approved" || approval.status === "executing" || approval.status === "failed")) {
+      await approvals.updateIfStatus(approval.id, approval.status, { status: "failed", error: reason });
+    }
+    const activityId = cancelled.activityId ?? approval?.activityId;
+    if (activityId) {
+      await store.update(activityId, {
+        status: "failed",
+        error: reason,
+        ...(approval?.approvedAt ? { authorizationStatus: "approved" as const } : {}),
+      });
+    }
   }
 
   async function handleIntent(ctx: RequestContext, req: any, res: any) {

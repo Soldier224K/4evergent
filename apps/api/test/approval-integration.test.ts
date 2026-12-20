@@ -442,6 +442,40 @@ async function waitFor(fn: () => Promise<boolean>, timeoutMs = 2000): Promise<vo
   }
 }
 
+test("cancelling a queued approved execution closes linked records and requires a new intent", async () => {
+  const { baseUrl, close, executionStore } = await startQueueServer({
+    policyRules: { maxTxAmount: { XLM: "1000" }, requireHumanApprovalForAmountAbove: "10" },
+  });
+  try {
+    const approvalId = await pendingApprovalId(baseUrl);
+    const approved = await post(baseUrl, `/approvals/${approvalId}/approve`, {});
+    assert.equal(approved.status, 200);
+    await waitFor(async () => (await executionStore.getByApprovalId(approvalId)) !== null);
+    const execution = (await executionStore.getByApprovalId(approvalId))!;
+    assert.equal(execution.status, "queued");
+    const cancelled = await post(baseUrl, `/executions/${execution.id}/cancel`, {});
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.execution.status, "cancelled");
+    assert.match(cancelled.body.message, /submit a new intent/);
+
+    const approvals = await (await fetch(`${baseUrl}/approvals`)).json();
+    const approval = approvals.approvals.find((row: any) => row.id === approvalId);
+    assert.equal(approval.status, "failed");
+    assert.equal(approval.error, "cancelled by user");
+    const activities = await (await fetch(`${baseUrl}/activity`)).json();
+    const activity = activities.activity.find((row: any) => row.id === execution.activityId);
+    assert.equal(activity.status, "failed");
+    assert.equal(activity.error, "cancelled by user");
+    assert.equal(activity.authorizationStatus, "approved");
+    const retry = await post(baseUrl, `/executions/${execution.id}/retry`, {});
+    assert.equal(retry.status, 409);
+    assert.match(retry.body.error, /submit a new intent/);
+    assert.equal((await post(baseUrl, `/approvals/${approvalId}/approve`, {})).status, 409);
+  } finally {
+    await close();
+  }
+});
+
 test("approval: concurrent approve+approve → 1x200 1x409, exactly one execution record", async () => {
   const rules: Partial<PolicyRules> = {
     maxTxAmount: { XLM: "1000" },
