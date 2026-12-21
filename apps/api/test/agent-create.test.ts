@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApiServer } from "../src/index.js";
 import { DevAuthProvider } from "@4evergent/shared";
+import { StrKey } from "@stellar/stellar-sdk";
 
 async function post(url: string, body: unknown): Promise<{ status: number; body: any }> {
   const res = await fetch(url, {
@@ -20,6 +21,35 @@ function makeSigner(accountId: string): any {
     sign: async (tx: any) => tx,
   };
 }
+
+test("POST /agents validates optional stellarAddress before creating agents", async () => {
+  const server = await createApiServer({
+    port: 0,
+    horizonUrl: "https://horizon-testnet.stellar.org",
+    signer: makeSigner("GTEST"),
+    authProvider: new DevAuthProvider({ defaultOwnerId: "owner-a" }),
+  });
+  await server.listen(0);
+  const baseUrl = `http://127.0.0.1:${(server.server.address() as any).port}`;
+  const valid = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
+  const badChecksum = valid.slice(0, -1) + (valid.endsWith("A") ? "B" : "A");
+  try {
+    for (const stellarAddress of ["not-an-address", "S" + valid.slice(1), valid.slice(0, -1), badChecksum, 123, null]) {
+      const res = await post(`${baseUrl}/agents`, { displayName: "Invalid", stellarAddress });
+      assert.equal(res.status, 400);
+      assert.match(res.body.error, /stellarAddress.*Ed25519.*G\.\.\./);
+    }
+    const list = await fetch(`${baseUrl}/agents`);
+    assert.deepEqual((await list.json() as { agents: unknown[] }).agents, []);
+    for (const [fields, expected] of [[{ stellarAddress: valid }, valid], [{ stellarAddress: "" }, ""], [{}, ""]] as const) {
+      const res = await post(`${baseUrl}/agents`, { displayName: "Valid", ...fields });
+      assert.equal(res.status, 201);
+      assert.equal(res.body.agent.stellarAddress, expected);
+    }
+  } finally {
+    await server.close();
+  }
+});
 
 test("POST /agents happy path", async () => {
   const server = await createApiServer({
@@ -154,7 +184,7 @@ test("POST /agents validation — invalid stellarAddress", async () => {
   try {
     const res = await post(`${baseUrl}/agents`, { displayName: "Test", stellarAddress: 123 });
     assert.equal(res.status, 400);
-    assert.equal(res.body.error, "stellarAddress must be a string");
+    assert.match(res.body.error, /stellarAddress.*Ed25519/);
   } finally {
     await server.close();
   }
