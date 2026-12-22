@@ -381,7 +381,7 @@ test("POST /executions/:id/retry — cancelled execution rejected with 409", asy
     });
     assert.equal(res.status, 409);
     const body = await res.json();
-    assert.match(body.error, /cannot retry execution in status 'cancelled'/);
+    assert.match(body.error, /cancelled executions cannot be retried; submit a new intent/);
   } finally {
     await close();
   }

@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApiServer } from "../src/index.js";
 import { DevAuthProvider } from "@4evergent/shared";
+import { StrKey } from "@stellar/stellar-sdk";
+
+const ORIGINAL_ADDRESS = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
 
 const OWNER_B_KEY = "owner-b-key";
 const OWNER_B_HEADERS = { Authorization: `Bearer ${OWNER_B_KEY}` };
@@ -71,7 +74,7 @@ test("PATCH /agents/:id updates displayName, description and capabilities (visib
       displayName: "Old Name",
       description: "Old description",
       capabilities: ["payment"],
-      stellarAddress: "GABC",
+      stellarAddress: ORIGINAL_ADDRESS,
     });
 
     const res = await call(baseUrl, "PATCH", `/agents/${created.id}`, {
@@ -85,7 +88,7 @@ test("PATCH /agents/:id updates displayName, description and capabilities (visib
     assert.equal(res.body.agent.description, "New description");
     assert.deepEqual(res.body.agent.capabilities, ["payment", "stellar"]);
     // Fields outside the metadata surface are untouched.
-    assert.equal(res.body.agent.stellarAddress, "GABC");
+    assert.equal(res.body.agent.stellarAddress, ORIGINAL_ADDRESS);
     assert.equal(res.body.agent.status, "active");
 
     const get = await call(baseUrl, "GET", `/agents/${created.id}`);
@@ -277,7 +280,7 @@ test("PATCH /agents/:id rejects status (use the status endpoint) with 400", asyn
 test("PATCH /agents/:id rejects stellarAddress and unknown fields with 400", async () => {
   const { baseUrl, close } = await startHarness();
   try {
-    const created = await createAgent(baseUrl, { stellarAddress: "GORIGINAL" });
+    const created = await createAgent(baseUrl, { stellarAddress: ORIGINAL_ADDRESS });
 
     const address = await call(baseUrl, "PATCH", `/agents/${created.id}`, {
       stellarAddress: "GNEW",
@@ -294,7 +297,7 @@ test("PATCH /agents/:id rejects stellarAddress and unknown fields with 400", asy
     assert.match(unknown.body.error, /unsupported field/);
 
     const get = await call(baseUrl, "GET", `/agents/${created.id}`);
-    assert.equal(get.body.stellarAddress, "GORIGINAL");
+    assert.equal(get.body.stellarAddress, ORIGINAL_ADDRESS);
     assert.equal(get.body.displayName, "Original Agent");
   } finally {
     await close();

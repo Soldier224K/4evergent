@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames, resolveAgentName } from '../agentNames';
+import { describeApiError } from '../apiErrors';
 import { useApiResource } from '../useApiResource';
 import type { ActivityRecord, ExecutionRecord } from '../types';
 import { AgentName, Skeleton, EmptyState, IntentAmount, DetailCard, Section, StatusBadge, Address, LifecycleTrail, getLifecycleState } from '../components';
